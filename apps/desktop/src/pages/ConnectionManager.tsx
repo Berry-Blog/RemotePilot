@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Activity, Clipboard, FolderSync, Keyboard, MessageSquare, Mic, RotateCcw, Send, ShieldAlert, Video } from "lucide-react";
-import { formatId, invoke, subscribe } from "../lib/ipc";
+import { Activity, ChevronDown, ChevronUp, Clipboard, FolderSync, Keyboard, MessageSquare, Mic, RotateCcw, Send, ShieldAlert, Video } from "lucide-react";
+import { formatId, inTauri, invoke, subscribe } from "../lib/ipc";
 import { Button, Logo, Modal, Segmented, StatusDot, TitleBar, Toggle, useToast } from "../components/ui";
 import { errorText, isOn, usePolicy } from "../lib/policy";
 import { agentLine, cmAdd, cmEmpty, cmNote, cmRemove, cmShow, requestText, type CmClient, type CmState } from "../lib/cm";
@@ -46,6 +46,10 @@ export function ConnectionManager() {
   const [consents, setConsents] = useState<ConsentRequest[]>([]);
   // The last health agent action of each connection (`health_agent`), as a sentence of ours.
   const [agent, setAgent] = useState<Record<number, string>>({});
+  // Auto-collapse the host-side CM window into a compact 320x52 status bar once connected so it
+  // stays clearly visible to anyone at the host PC without blocking the workspace.
+  const [collapsed, setCollapsed] = useState(false);
+  const userToggled = useRef(false);
 
   const answerConsent = (r: ConsentRequest, allow: boolean) => {
     invoke("cm_record_consent", { connId: r.conn_id, allow });
@@ -64,10 +68,12 @@ export function ConnectionManager() {
         setConsents((cs) => cs.filter((c) => c.conn_id !== p.id));
       } else if (e.name === "record_consent_request") {
         setConsents((cs) => [...cs.filter((c) => c.conn_id !== p.conn_id), p]);
+        setCollapsed(false);
       } else if (e.name === "chat") {
         // The backend sink restores the window and flashes the taskbar (no focus change).
         setChat((c) => ({ ...c, [p.id]: [...(c[p.id] ?? []), { me: false, text: p.text }] }));
         setCm((s) => cmNote(s, p.id));
+        setCollapsed(false);
       } else if (e.name === "health_agent") {
         const line = agentLine(p);
         if (line && Number.isSafeInteger(p?.id)) setAgent((x) => ({ ...x, [p.id]: line }));
@@ -86,6 +92,42 @@ export function ConnectionManager() {
   }, [since]);
 
   const c = clients.find((x) => x.id === active);
+  const hasPending = clients.some((x) => !x.authorized) || consents.length > 0;
+  const isCompact = collapsed && !!c?.authorized && !hasPending;
+
+  // Auto-collapse 2 seconds after all active connections are authorized so unattended work isn't blocked.
+  useEffect(() => {
+    if (hasPending || !c?.authorized) {
+      setCollapsed(false);
+      return;
+    }
+    if (userToggled.current) return;
+    const timer = window.setTimeout(() => setCollapsed(true), 2000);
+    return () => clearTimeout(timer);
+  }, [hasPending, c?.authorized, c?.id]);
+
+  // Sync the native Tauri window bounds between compact (320x52) and expanded (380x560) modes.
+  useEffect(() => {
+    if (!inTauri) return;
+    const w = isCompact ? 320 : 380;
+    const h = isCompact ? 52 : 560;
+    void import("@tauri-apps/api/window")
+      .then(async ({ currentMonitor, getCurrentWindow, LogicalPosition, LogicalSize }) => {
+        const win = getCurrentWindow();
+        await win.setSize(new LogicalSize(w, h));
+        const m = await currentMonitor();
+        if (m) {
+          const s = m.scaleFactor;
+          const sw = m.size.width / s;
+          const sh = m.size.height / s;
+          const sx = m.position.x / s;
+          const sy = m.position.y / s;
+          await win.setPosition(new LogicalPosition(Math.max(sx, sx + sw - w - 16), Math.max(sy, sy + sh - h - 56)));
+        }
+      })
+      .catch(() => {});
+  }, [isCompact]);
+
   if (!clients.length) {
     return (
       <div className="flex h-full flex-col">
@@ -97,11 +139,38 @@ export function ConnectionManager() {
       </div>
     );
   }
+  if (isCompact && c) {
+    return (
+      <CompactBar
+        c={c}
+        since={since.get(c.id) ?? Date.now()}
+        onExpand={() => {
+          userToggled.current = true;
+          setCollapsed(false);
+        }}
+      />
+    );
+  }
   return (
     <div className="flex h-full flex-col">
       <TitleBar>
         <Logo size={20} />
         <span className="text-caption font-semibold">{c?.authorized ? t("远程会话进行中", "Session active") : t("收到远程连接请求", "Incoming connection")}</span>
+        <div className="flex-1" data-tauri-drag-region />
+        {c?.authorized && !hasPending && (
+          <button
+            type="button"
+            onClick={() => {
+              userToggled.current = true;
+              setCollapsed(true);
+            }}
+            title={t("收起为迷你状态条", "Collapse to compact bar")}
+            className="no-drag mr-1 flex h-6 items-center gap-1 rounded-md px-2 text-footnote text-muted transition hover:bg-parchment hover:text-ink"
+          >
+            <ChevronDown size={13} />
+            {t("收起", "Collapse")}
+          </button>
+        )}
       </TitleBar>
       {(clients.length > 1 || !c) && (
         <div className="flex gap-1 overflow-x-auto px-3 pb-2">
@@ -314,6 +383,47 @@ function ClientView({ c, since, agent, msgs, onMsg }: { c: Client; since: number
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Compact always-visible status bar (320x52) while a session is active, keeping session state visible without blocking the workspace. */
+function CompactBar({ c, since, onExpand }: { c: Client; since: number; onExpand: () => void }) {
+  const { t } = useLang();
+  const elapsed = useElapsed(since);
+  const peerName = c.name || formatId(c.peer_id);
+  return (
+    <div
+      className="flex h-full w-full select-none items-center gap-2 bg-canvas px-3 text-caption"
+      onMouseDown={(e) => {
+        if (e.button === 0 && inTauri && !(e.target as HTMLElement).closest("button")) {
+          e.preventDefault();
+          void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => {});
+        }
+      }}
+    >
+      <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-ok" />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-caption font-semibold text-ink">{t("远程会话中", "Session active")} · {peerName}</div>
+      </div>
+      <span className="shrink-0 font-mono text-footnote tabular-nums text-muted">{elapsed}</span>
+      <button
+        type="button"
+        onClick={onExpand}
+        title={t("展开权限与聊天面板", "Expand permissions & chat")}
+        className="flex h-7 shrink-0 items-center gap-0.5 rounded-lg border border-hairline bg-parchment px-2 text-footnote text-ink transition hover:bg-tile-2"
+      >
+        <ChevronUp size={13} />
+        {t("展开", "Expand")}
+      </button>
+      <button
+        type="button"
+        onClick={() => invoke("cm_close", { id: c.id })}
+        title={t("结束远程会话", "End remote session")}
+        className="flex h-7 shrink-0 items-center rounded-lg bg-danger/12 px-2 text-footnote font-medium text-danger transition hover:bg-danger hover:text-white"
+      >
+        {t("结束", "End")}
+      </button>
     </div>
   );
 }
