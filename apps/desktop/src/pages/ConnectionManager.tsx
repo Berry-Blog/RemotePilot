@@ -114,6 +114,7 @@ export function ConnectionManager() {
     void import("@tauri-apps/api/window")
       .then(async ({ currentMonitor, getCurrentWindow, LogicalPosition, LogicalSize }) => {
         const win = getCurrentWindow();
+        await win.setFocusable(!isCompact).catch(() => {});
         await win.setSize(new LogicalSize(w, h));
         const m = await currentMonitor();
         if (m) {

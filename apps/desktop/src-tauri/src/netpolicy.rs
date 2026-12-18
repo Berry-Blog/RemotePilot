@@ -64,9 +64,9 @@ pub fn apply_direct(mode: &str) {
     l.insert("relay-fallback-delay".to_owned(), RELAY_HOLD_SECS.to_owned());
 }
 
-/// See `apply_direct`: long enough for ICE + DTLS after the relay is ready, short enough that a
-/// network that drops UDP costs little.
-const RELAY_HOLD_SECS: &str = "0.4";
+/// See `apply_direct`: long enough for ICE + DTLS P2P hole-punching to beat a distant relay,
+/// short enough that a network that drops UDP still falls back quickly.
+const RELAY_HOLD_SECS: &str = "1.2";
 
 /// STUN on the hbbs UDP port (21116) of every rendezvous server: our own servers only, so no
 /// third party sees who connects (the core's public defaults apply only when this is empty).
