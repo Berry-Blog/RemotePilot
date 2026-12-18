@@ -1,0 +1,4 @@
+# 严禁将包含真实服务器域名、密钥、证书或运行数据的目录提交到 Git
+server.env
+api.env
+data/
