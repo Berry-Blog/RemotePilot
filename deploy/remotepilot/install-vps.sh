@@ -2,14 +2,15 @@
 # RemotePilot 德国 VPS 一键部署脚本（方式 B，极简运行目录版）
 # 用法（在克隆的源码仓库根目录执行）：
 #   sudo bash deploy/remotepilot/install-vps.sh <您的域名> [ADMIN_PUB_KEY] [部署目录]
+# 已有 Lucky / Nginx 占用 443 端口时，加 NO_CADDY=1 仅部署 3 个后端容器：
+#   sudo NO_CADDY=1 bash deploy/remotepilot/install-vps.sh <您的域名>
 # 默认部署目录：/docker/remotePilot
-# 示例：
-#   sudo bash deploy/remotepilot/install-vps.sh relay.yourdomain.com
 set -euo pipefail
 
 DOMAIN="${1:-}"
 ADMIN_PUB_KEY="${2:-}"
 TARGET_DIR="${3:-/docker/remotePilot}"
+NO_CADDY="${NO_CADDY:-0}"
 
 if [ -z "$DOMAIN" ]; then
   echo "用法: sudo bash deploy/remotepilot/install-vps.sh <您的域名> [ADMIN_PUB_KEY] [部署目录(默认 /docker/remotePilot)]" >&2
@@ -71,9 +72,10 @@ echo "=== [4/7] 初始化极简运行目录: ${TARGET_DIR} ==="
 install -d -m 0755 "$TARGET_DIR"
 install -d -m 0700 -o 65532 -g 65532 "$TARGET_DIR/data/relay"
 install -d -m 0750 -o 65532 -g 65532 "$TARGET_DIR/data/api"
-install -d -m 0755 "$TARGET_DIR/data/caddy_data" "$TARGET_DIR/data/caddy_config"
-
-cp "$SRC_DEPLOY/Caddyfile" "$TARGET_DIR/Caddyfile"
+if [ "$NO_CADDY" != "1" ]; then
+  install -d -m 0755 "$TARGET_DIR/data/caddy_data" "$TARGET_DIR/data/caddy_config"
+  cp "$SRC_DEPLOY/Caddyfile" "$TARGET_DIR/Caddyfile"
+fi
 cp "$SRC_DEPLOY/verify-vps.sh" "$TARGET_DIR/verify.sh"
 chmod +x "$TARGET_DIR/verify.sh"
 
@@ -133,6 +135,10 @@ services:
     volumes:
       - "./data/api:/var/lib/tether-api"
     restart: unless-stopped
+YAML
+
+if [ "$NO_CADDY" != "1" ]; then
+cat >> "$TARGET_DIR/docker-compose.yml" <<'YAML'
 
   caddy:
     image: caddy:2.9-alpine
@@ -157,6 +163,7 @@ services:
       - hbbr
       - api
 YAML
+fi
 
 echo "=== [5/7] 生成环境配置文件 ==="
 cat > "$TARGET_DIR/server.env" <<EOF
