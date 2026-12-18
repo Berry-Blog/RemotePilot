@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import qrcode from "qrcode-generator";
-import { Activity, Info, KeyRound, Lock, Monitor, Moon, Network, Palette, Shield, Sun, Video, X } from "lucide-react";
+import { Activity, Gauge, Info, KeyRound, Lock, Monitor, Moon, Network, Palette, Shield, Sun, Video, X } from "lucide-react";
 import { api, invoke, type Status } from "../lib/ipc";
 import { practiceLine, type AgentAnswer } from "../lib/agent";
 import { errorText, isHidden, isLocked, isOn, usePolicy } from "../lib/policy";
@@ -13,11 +13,12 @@ import { passwordStrength } from "../lib/security";
 import { recordingsApi, retentionText, uploadText, type RecordingsState } from "../lib/recordings";
 import { useLang, type Lang } from "../lib/i18n";
 
-type Section = "security" | "access" | "recording" | "appearance" | "network" | "diagnostics" | "about";
+type Section = "security" | "access" | "display" | "recording" | "appearance" | "network" | "diagnostics" | "about";
 
 const NAV_ITEMS: { id: Section; zh: string; en: string; icon: typeof Shield }[] = [
   { id: "security", zh: "安全设置", en: "Security", icon: Shield },
   { id: "access", zh: "无人值守", en: "Unattended access", icon: KeyRound },
+  { id: "display", zh: "显示与性能", en: "Display & performance", icon: Gauge },
   { id: "recording", zh: "录屏设置", en: "Recording", icon: Video },
   { id: "appearance", zh: "外观与语言", en: "Appearance", icon: Palette },
   { id: "network", zh: "网络设置", en: "Network", icon: Network },
@@ -381,6 +382,55 @@ function HomeView() {
   );
 }
 
+function DisplaySection() {
+  const { t } = useLang();
+  const [quality, setQuality] = useOption("image-quality", "balanced");
+  const [codec, setCodec] = useOption("codec-preference", "auto");
+  return (
+    <>
+      <div className="rounded-2xl bg-parchment p-4 text-caption leading-relaxed text-muted">
+        <span className="font-semibold text-ink">{t("硬件加速已自动启用。", "Hardware acceleration is enabled automatically.")}</span>{" "}
+        {t(
+          "Windows 端优先使用 NVIDIA NVENC / Intel QSV 硬件编码与 WebCodecs GPU 低延迟解码；在无独显或虚拟机环境下自动平滑回退至 CPU 软件编解码。",
+          "Windows prefers NVIDIA NVENC / Intel QSV hardware encoding and WebCodecs GPU low-latency decoding, falling back automatically to CPU encoding on GPU-less hosts.",
+        )}
+      </div>
+      <Row
+        title={t("默认画面质量", "Default image quality")}
+        desc={t("弱网或跨国中继环境建议选择“均衡模式”或“流畅优先”，办公阅读代码建议“超清文字”。", "Use Balanced or Fast on high-latency links, or Sharp text for office reading.")}
+        feature="video.quality"
+      >
+        <Segmented
+          value={quality as "best" | "balanced" | "low"}
+          onChange={setQuality}
+          options={[
+            { value: "best", label: t("超清文字", "Sharp") },
+            { value: "balanced", label: t("均衡模式", "Balanced") },
+            { value: "low", label: t("流畅优先", "Fast") },
+          ]}
+        />
+      </Row>
+      <Row
+        title={t("视频编码偏好", "Video codec preference")}
+        desc={t("“自动”会根据显卡能力智能协商；如需强制验证 NVIDIA NVENC 硬编，可选 H.264 或 H.265。", "Auto negotiates the best codec. Pick H.264 or H.265 to prefer GPU hardware encoding.")}
+        feature="video.codec"
+      >
+        <Segmented
+          value={(codec || "auto") as "auto" | "h264" | "h265" | "vp9" | "av1"}
+          onChange={setCodec}
+          options={[
+            { value: "auto", label: t("自动", "Auto") },
+            { value: "h264", label: "H.264" },
+            { value: "h265", label: "H.265" },
+            { value: "vp9", label: "VP9" },
+            { value: "av1", label: "AV1" },
+          ]}
+        />
+      </Row>
+    </>
+  );
+}
+
 function Appearance() {
   const { lang, setLang, t } = useLang();
   const [theme, setTheme] = useState<ThemePref>(getThemePref());
@@ -630,6 +680,7 @@ export function Settings({ onClose, status }: { onClose: () => void; status: Sta
           <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
             {sec === "security" && <Security />}
             {sec === "access" && <Access status={status} />}
+            {sec === "display" && <DisplaySection />}
             {sec === "recording" && <RecordingSection />}
             {sec === "appearance" && <Appearance />}
             {sec === "network" && <NetworkSection />}

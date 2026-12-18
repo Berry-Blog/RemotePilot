@@ -179,6 +179,7 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
   // The host accepted our "Request admin access" (wait-uac) and admin access has not come yet.
   const elevRequested = useRef(false);
   const [imageQuality, setImageQuality] = useState("balanced");
+  const [codecPref, setCodecPref] = useState("auto");
   const [sharpen, setSharpenState] = useState<SharpenMode>(loadSharpen);
   // WebGL unavailable or its context lost: draw with the 2D canvas for the rest of this window.
   const [glFailed, setGlFailed] = useState(false);
@@ -873,6 +874,14 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
           <QualityMenu
             value={imageQuality}
             onChange={setQ}
+            codec={codecPref}
+            onCodec={(c) => {
+              setCodecPref(c);
+              invoke("session_codec", { key, codec: c }).then(
+                () => toast.show(t(`已切换视频编码偏好：${c === "auto" ? "自动" : c.toUpperCase()}`, `Codec preference: ${c}`)),
+                () => {},
+              );
+            }}
             sharpen={sharpen}
             onSharpen={(m) => {
               setSharpenState(m);
@@ -958,19 +967,59 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
       {agentOpen && connected && <AgentDialog sessionKey={key} onClose={() => setAgentOpen(false)} />}
 
       {showStats && connected && (
-        <div className="animate-fade pointer-events-none absolute bottom-3 left-3 z-10 rounded-xl border border-white/10 bg-black/70 px-3.5 py-2.5 font-mono text-footnote leading-[1.7] text-white/85 backdrop-blur">
-          <Stat k="fps" v={vstats ? `${vstats.fps} shown / ${vstats.inFps} recv` : "–"} />
-          <Stat k="latency" v={delay != null ? `${delay} ms` : "–"} />
-          <Stat k="decode" v={vstats ? `${vstats.decodeMs} ms` : "–"} />
-          <Stat k="render" v={vstats ? `${vstats.renderMs} ms · sharpen ${vstats.sharpen}` : "–"} />
-          <Stat k="stall" v={vstats ? `${vstats.maxGapMs} ms max gap · ${vstats.keyRequests} key req · ${vstats.dropped} dropped` : "–"} />
-          <Stat k="codec" v={vstats?.codec || quality.codec || "–"} />
-          <Stat k="bitrate" v={quality.target_bitrate ? `${(quality.target_bitrate / 1000).toFixed(1)} Mbps` : "–"} />
-          <Stat k="speed" v={quality.speed ?? "–"} />
-          <Stat k="frame" v={vstats?.width ? `${vstats.width}×${vstats.height} (coded ${vstats.coded})` : "–"} />
-          <Stat k="route" v={route ?? "–"} />
-          <Stat k="encryption" v={secured == null ? "–" : secured ? "end-to-end" : "NONE"} />
-          {fingerprint && <Stat k="fingerprint" v={fingerprint.slice(0, 23)} />}
+        <div className="animate-fade pointer-events-auto absolute bottom-3 left-3 z-10 min-w-[290px] rounded-xl border border-white/10 bg-black/75 px-3.5 py-2.5 font-mono text-footnote leading-[1.7] text-white/85 backdrop-blur">
+          <div className="mb-1.5 flex items-center justify-between border-b border-white/10 pb-1 font-sans">
+            <span className="text-caption font-semibold text-white">{t("实时性能监控", "Live Performance")}</span>
+            <button
+              className="rounded-md bg-white/10 px-2 py-0.5 text-footnote text-white/80 transition hover:bg-white/20 hover:text-white"
+              onClick={() => {
+                const snap = [
+                  `RemotePilot 性能快照 (${new Date().toLocaleString()})`,
+                  `帧率: ${vstats ? `${vstats.fps} 显示 / ${vstats.inFps} 接收` : "–"}`,
+                  `网络延迟: ${delay != null ? `${delay} ms` : "–"}`,
+                  `解码耗时: ${vstats ? `${vstats.decodeMs} ms` : "–"}`,
+                  `渲染耗时: ${vstats ? `${vstats.renderMs} ms (锐化: ${vstats.sharpen})` : "–"}`,
+                  `卡顿/丢帧: ${vstats ? `最大间隔 ${vstats.maxGapMs} ms · 关键帧请求 ${vstats.keyRequests} · 丢帧 ${vstats.dropped}` : "–"}`,
+                  `视频编码: ${vstats?.codec || quality.codec || "–"} (偏好: ${codecPref})`,
+                  `目标码率: ${quality.target_bitrate ? `${(quality.target_bitrate / 1000).toFixed(1)} Mbps` : "–"}`,
+                  `传输速率: ${quality.speed ?? "–"}`,
+                  `分辨率: ${vstats?.width ? `${vstats.width}×${vstats.height} (编码 ${vstats.coded})` : "–"}`,
+                  `连接链路: ${route ?? "–"}`,
+                  `端到端加密: ${secured == null ? "–" : secured ? "已启用" : "未启用"}`,
+                ].join("\n");
+                navigator.clipboard.writeText(snap).then(() => toast.show(t("性能快照已复制到剪贴板", "Performance snapshot copied")), () => {});
+              }}
+            >
+              {t("复制快照", "Copy")}
+            </button>
+          </div>
+          <Stat k={t("帧率", "fps")} v={vstats ? `${vstats.fps} ${t("显示", "shown")} / ${vstats.inFps} ${t("接收", "recv")}` : "–"} />
+          <Stat k={t("网络延迟", "latency")} v={delay != null ? `${delay} ms` : "–"} />
+          <Stat k={t("解码耗时", "decode")} v={vstats ? `${vstats.decodeMs} ms` : "–"} />
+          <Stat k={t("渲染耗时", "render")} v={vstats ? `${vstats.renderMs} ms · ${t("锐化", "sharpen")} ${vstats.sharpen}` : "–"} />
+          <Stat k={t("卡顿/丢帧", "stall")} v={vstats ? `${vstats.maxGapMs} ms · ${vstats.keyRequests} ${t("关键帧", "key")} · ${vstats.dropped} ${t("丢帧", "drop")}` : "–"} />
+          <Stat k={t("视频编码", "codec")} v={vstats?.codec || quality.codec || "–"} />
+          <Stat k={t("目标码率", "bitrate")} v={quality.target_bitrate ? `${(quality.target_bitrate / 1000).toFixed(1)} Mbps` : "–"} />
+          <Stat k={t("传输速率", "speed")} v={quality.speed ?? "–"} />
+          <Stat k={t("画面尺寸", "frame")} v={vstats?.width ? `${vstats.width}×${vstats.height} (${vstats.coded})` : "–"} />
+          <Stat
+            k={t("连接链路", "route")}
+            v={
+              route === "Direct (LAN)"
+                ? t("局域网直连 (LAN)", "Direct (LAN)")
+                : route === "Direct (IPv6)"
+                  ? t("IPv6 直连", "Direct (IPv6)")
+                  : route === "P2P"
+                    ? t("P2P 打洞直连", "P2P")
+                    : route === "Relay (UDP)"
+                      ? t("UDP 中继 (TURN)", "Relay (UDP)")
+                      : route === "Relay"
+                        ? t("WebSocket 中继", "Relay")
+                        : (route ?? "–")
+            }
+          />
+          <Stat k={t("加密状态", "encryption")} v={secured == null ? "–" : secured ? t("端到端加密", "end-to-end") : t("未加密", "NONE")} />
+          {fingerprint && <Stat k={t("设备指纹", "fingerprint")} v={fingerprint.slice(0, 23)} />}
         </div>
       )}
 
@@ -1161,7 +1210,29 @@ function ConfirmAction({ what, windows, service, onCancel, onConfirm }: { what: 
   );
 }
 
-function QualityMenu({ value, onChange, sharpen, onSharpen }: { value: string; onChange: (v: string) => void; sharpen: SharpenMode; onSharpen: (m: SharpenMode) => void }) {
+const CODEC_PREFS = [
+  { value: "auto", zh: "自动", en: "Auto" },
+  { value: "h264", zh: "H.264", en: "H.264" },
+  { value: "h265", zh: "H.265", en: "H.265" },
+  { value: "vp9", zh: "VP9", en: "VP9" },
+  { value: "av1", zh: "AV1", en: "AV1" },
+] as const;
+
+function QualityMenu({
+  value,
+  onChange,
+  codec,
+  onCodec,
+  sharpen,
+  onSharpen,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  codec: string;
+  onCodec: (c: string) => void;
+  sharpen: SharpenMode;
+  onSharpen: (m: SharpenMode) => void;
+}) {
   const { t } = useLang();
   const [open, setOpen] = useState(false);
   const qLabels: Record<string, { label: string; hint: string }> = {
@@ -1173,7 +1244,7 @@ function QualityMenu({ value, onChange, sharpen, onSharpen }: { value: string; o
   return (
     <div className="no-drag relative">
       <button
-        title={t("画面质量", "Image quality")}
+        title={t("画面质量与编码", "Image quality & codec")}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         className="flex h-9 items-center gap-1.5 rounded-full px-3 text-caption text-white/75 transition hover:bg-white/10 hover:text-white"
@@ -1183,7 +1254,7 @@ function QualityMenu({ value, onChange, sharpen, onSharpen }: { value: string; o
         <ChevronDown size={14} />
       </button>
       {open && (
-        <div className="animate-fade absolute left-0 top-11 w-56 overflow-hidden rounded-xl border border-white/10 bg-tile p-1 shadow-float" onMouseLeave={() => setOpen(false)}>
+        <div className="animate-fade absolute left-0 top-11 w-64 overflow-hidden rounded-xl border border-white/10 bg-tile p-1 shadow-float" onMouseLeave={() => setOpen(false)}>
           {QUALITY.map((q) => {
             const ql = qLabels[q.value] ?? q;
             return (
@@ -1200,6 +1271,20 @@ function QualityMenu({ value, onChange, sharpen, onSharpen }: { value: string; o
             </button>
             );
           })}
+          <div className="mx-3 mb-1 mt-2 border-t border-white/10 pt-2 text-footnote text-white/50">{t("视频编码（支持 NVENC 硬编）", "Video codec")}</div>
+          <div className="grid grid-cols-5 gap-1 px-2 pb-1" role="radiogroup" aria-label={t("视频编码", "Video codec")}>
+            {CODEC_PREFS.map((c) => (
+              <button
+                key={c.value}
+                role="radio"
+                aria-checked={c.value === codec}
+                onClick={() => onCodec(c.value)}
+                className={`rounded-lg px-1 py-1.5 text-footnote transition hover:bg-white/10 ${c.value === codec ? "bg-accent text-on-accent" : "text-white/70"}`}
+              >
+                {t(c.zh, c.en)}
+              </button>
+            ))}
+          </div>
           <div className="mx-3 mb-1 mt-2 border-t border-white/10 pt-2 text-footnote text-white/50">{t("画面锐化", "Sharpening")}</div>
           <div className="flex gap-1 px-2 pb-1" role="radiogroup" aria-label={t("画面锐化", "Sharpening")}>
             {SHARPEN_MODES.map((m) => (
