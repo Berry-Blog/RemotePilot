@@ -8,6 +8,7 @@ import { AlertCircle, Download, X } from "lucide-react";
 import { inTauri, invoke } from "../lib/ipc";
 import { errorText } from "../lib/policy";
 import { Button, IconButton, Modal } from "./ui";
+import { useLang } from "../lib/i18n";
 
 export interface UpdateStatus {
   current: string;
@@ -40,6 +41,7 @@ export const updateApi = {
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 export function UpdateCard() {
+  const { t } = useLang();
   const [up, setUp] = useState<UpdateStatus | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [installing, setInstalling] = useState(false);
@@ -93,14 +95,14 @@ export function UpdateCard() {
   if (!up || (!up.version && !up.blocked) || (!up.mandatory && dismissed)) return null;
 
   const pct = progress?.total ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : null;
-  const title = up.forced ? "Tether will update" : up.mandatory ? "Update required" : "Update available";
+  const title = up.forced ? t("RemotePilot 即将更新", "RemotePilot will update") : up.mandatory ? t("需要安装更新", "Update required") : t("发现新版本", "Update available");
   const lead = !up.version
-    ? `Your organisation requires a newer version than ${up.current}, but none is available yet. Contact your administrator.`
+    ? t(`您的组织要求高于 ${up.current} 的版本，但暂未发布可用更新，请联系管理员。`, `Your organisation requires a newer version than ${up.current}, but none is available yet. Contact your administrator.`)
     : !up.enabled
-      ? `Version ${up.version} is required. Your organisation installs updates for you; contact your administrator.`
+      ? t(`必须升级至 ${up.version} 版本。当前由组织统一部署更新，请联系管理员。`, `Version ${up.version} is required. Your organisation installs updates for you; contact your administrator.`)
       : up.mandatory
-        ? `Install version ${up.version} to keep connecting. Sessions are paused until then.`
-        : `Version ${up.version} is ready to install. You have ${up.current}.`;
+        ? t(`请安装 ${up.version} 版本以继续远程连接，更新完成前新会话将暂停。`, `Install version ${up.version} to keep connecting. Sessions are paused until then.`)
+        : t(`新版本 ${up.version} 已准备就绪（当前版本 ${up.current}）。`, `Version ${up.version} is ready to install. You have ${up.current}.`);
 
   const body = (
     <>
@@ -111,13 +113,13 @@ export function UpdateCard() {
           <p className="mt-1 text-caption text-muted">{lead}</p>
           {forced && !installing && left !== null && left > 0 && (
             <p className="mt-2 text-callout font-semibold tabular-nums" role="timer">
-              Restarting in {clock(left)}
+              {t(`将在 ${clock(left)} 后重启更新`, `Restarting in ${clock(left)}`)}
             </p>
           )}
-          {waiting && !installing && <p className="mt-2 text-callout font-semibold">Will update after this session.</p>}
+          {waiting && !installing && <p className="mt-2 text-callout font-semibold">{t("将在当前会话结束后自动更新。", "Will update after this session.")}</p>}
         </div>
         {!up.mandatory && (
-          <IconButton label="Later" onClick={() => setDismissed(true)}>
+          <IconButton label={t("稍后提醒", "Later")} onClick={() => setDismissed(true)}>
             <X size={16} />
           </IconButton>
         )}
@@ -128,7 +130,7 @@ export function UpdateCard() {
           <div className="h-1.5 overflow-hidden rounded-full bg-parchment">
             <div className="h-full rounded-full bg-accent" style={{ width: pct === null ? "33%" : `${pct}%` }} />
           </div>
-          <p className="mt-1.5 text-footnote text-muted">{pct === null ? "Downloading…" : `Downloading… ${pct}%`}</p>
+          <p className="mt-1.5 text-footnote text-muted">{pct === null ? t("正在下载更新…", "Downloading…") : t(`正在下载更新… ${pct}%`, `Downloading… ${pct}%`)}</p>
         </div>
       )}
       {error && (
@@ -139,16 +141,16 @@ export function UpdateCard() {
       <div className="mt-4 flex justify-end gap-2">
         {!up.mandatory && (
           <Button size="sm" variant="ghost" onClick={() => setDismissed(true)} disabled={installing}>
-            Later
+            {t("稍后", "Later")}
           </Button>
         )}
         {up.version && up.enabled ? (
           <Button size="sm" variant="primary" onClick={() => install()} disabled={installing}>
-            {error ? "Try again" : up.forced ? "Restart now" : "Install and restart"}
+            {error ? t("重试", "Try again") : up.forced ? t("立即重启更新", "Restart now") : t("安装并重启", "Install and restart")}
           </Button>
         ) : (
           <Button size="sm" onClick={() => updateApi.check().then(setUp).catch((e) => setError(errorText(e)))}>
-            Check again
+            {t("重新检查", "Check again")}
           </Button>
         )}
       </div>

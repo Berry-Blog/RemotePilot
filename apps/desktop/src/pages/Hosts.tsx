@@ -29,6 +29,7 @@ import {
 import { Button, IconButton, Logo, Modal, SELECTED, TitleBar, useToast } from "../components/ui";
 import { api, formatId, invoke, type Status } from "../lib/ipc";
 import { useMode } from "../lib/mode";
+import { useLang } from "../lib/i18n";
 import { Settings } from "./Settings";
 import { Recordings, recordingsHidden, useRecordings } from "./Recordings";
 import { RecordingSaved } from "../components/RecordingSaved";
@@ -78,6 +79,7 @@ function tagTree(hosts: Host[]) {
 }
 
 export function Hosts() {
+  const { t: tr } = useLang();
   const st = useHosts();
   const ro = useReadOnly();
   const eff = usePolicy();
@@ -464,39 +466,39 @@ export function Hosts() {
     <div className="flex h-full flex-col overflow-hidden bg-canvas">
       <TitleBar>
         <Logo size={20} />
-        <span className="text-caption font-semibold">Hosts</span>
+        <span className="text-caption font-semibold">{tr("主机列表", "Hosts")}</span>
         <div className="flex-1" data-tauri-drag-region />
         <button
           onClick={() => setPalette(true)}
           className="no-drag flex h-8 w-[300px] items-center gap-2 rounded-full border border-hairline bg-parchment px-3.5 text-caption text-muted hover:text-ink"
-          aria-label="Open command palette"
+          aria-label={tr("打开命令面板", "Open command palette")}
         >
-          <Search size={14} /> Go to host or command
+          <Search size={14} /> {tr("跳转到主机或命令", "Go to host or command")}
           <span className="flex-1" />
           <Kbd>Ctrl</Kbd>
           <Kbd>K</Kbd>
         </button>
         <div className="flex-1" data-tauri-drag-region />
-        <IconButton label="Open sessions" className="no-drag" onClick={() => setDlg("sessions")}>
+        <IconButton label={tr("活动会话", "Open sessions")} className="no-drag" onClick={() => setDlg("sessions")}>
           <Monitor size={17} />
         </IconButton>
-        <IconButton label="Team" className="no-drag" active={!!st.store.team?.enabled} onClick={() => setDlg("team")}>
+        <IconButton label={tr("团队", "Team")} className="no-drag" active={!!st.store.team?.enabled} onClick={() => setDlg("team")}>
           <Users size={17} />
         </IconButton>
-        <IconButton label="Keyboard shortcuts" className="no-drag" onClick={() => setDlg("help")}>
+        <IconButton label={tr("快捷键说明", "Keyboard shortcuts")} className="no-drag" onClick={() => setDlg("help")}>
           <HelpCircle size={17} />
         </IconButton>
         {!recordingsHidden(eff, rec.st) && (
-          <IconButton label="Recordings" className="no-drag" onClick={() => setRecordings(true)}>
+          <IconButton label={tr("录屏管理", "Recordings")} className="no-drag" onClick={() => setRecordings(true)}>
             <Video size={17} />
           </IconButton>
         )}
-        <IconButton label="Settings" className="no-drag" onClick={() => setSettings(true)}>
+        <IconButton label={tr("设置", "Settings")} className="no-drag" onClick={() => setSettings(true)}>
           <SettingsIcon size={17} />
         </IconButton>
         {mode.policy !== "forced" && (
-          <Button size="sm" variant="ghost" className="no-drag" onClick={() => mode.set("simple")} title="Back to the simple home view (your ID and recent devices)">
-            Simple view
+          <Button size="sm" variant="ghost" className="no-drag" onClick={() => mode.set("simple")} title={tr("返回简洁首页视图（本机 ID 与常用设备）", "Back to the simple home view (your ID and recent devices)")}>
+            {tr("返回简洁模式", "Simple view")}
           </Button>
         )}
       </TitleBar>
@@ -558,22 +560,22 @@ export function Hosts() {
                 autoFocus
                 value={q}
                 onChange={(e) => setQ(e.target.value.slice(0, 1000))}
-                placeholder="Search hosts…"
-                title="Search name, ID, #tag, os:mac, is:online, seen:<7d"
-                aria-label="Search hosts"
+                placeholder={tr("搜索主机…", "Search hosts…")}
+                title={tr("可按名称、ID、#标签、os:mac、is:online、seen:<7d 搜索", "Search name, ID, #tag, os:mac, is:online, seen:<7d")}
+                aria-label={tr("搜索主机", "Search hosts")}
                 spellCheck={false}
                 autoComplete="off"
                 className="min-w-0 flex-1 bg-transparent font-mono text-caption text-ink outline-none placeholder:font-sans placeholder:text-faint focus-visible:outline-none"
               />
               {parsed.error && <span className="shrink-0 text-footnote text-warn">{parsed.error}</span>}
               {q && (
-                <IconButton label="Clear search" className="!h-6 !w-6" onClick={() => setQ("")}>
+                <IconButton label={tr("清除搜索", "Clear search")} className="!h-6 !w-6" onClick={() => setQ("")}>
                   <X size={13} />
                 </IconButton>
               )}
             </label>
             <Button size="md" variant="pearl" onClick={() => setDlg("add")}>
-              <Plus size={15} /> Add host
+              <Plus size={15} /> {tr("添加主机", "Add host")}
             </Button>
           </div>
 
@@ -623,21 +625,21 @@ export function Hosts() {
           )}
 
           {!st.loaded ? (
-            <div className="grid flex-1 place-items-center text-caption text-muted">Loading hosts…</div>
+            <div className="grid flex-1 place-items-center text-caption text-muted">{tr("正在加载主机列表…", "Loading hosts…")}</div>
           ) : hosts.length === 0 ? (
             <div className="grid flex-1 place-items-center">
               <div className="text-center">
-                <div className="text-callout font-semibold">No hosts yet</div>
-                <div className="mt-1 text-caption text-muted">Devices you connect to appear here. Add or import your list, or turn on Team to see your organisation's devices.</div>
+                <div className="text-callout font-semibold">{tr("暂无主机", "No hosts yet")}</div>
+                <div className="mt-1 text-caption text-muted">{tr("您连接过的设备会显示在这里，也可以手动添加、导入或开启团队同步。", "Devices you connect to appear here. Add or import your list, or turn on Team to see your organisation's devices.")}</div>
                 <div className="mt-4 flex justify-center gap-2">
                   <Button variant="primary" onClick={() => setDlg("add")}>
-                    Add host
+                    {tr("添加主机", "Add host")}
                   </Button>
                   <Button variant="pearl" onClick={() => setDlg("import")}>
-                    Import…
+                    {tr("导入…", "Import…")}
                   </Button>
                   <Button variant="pearl" onClick={() => setDlg("team")}>
-                    Team…
+                    {tr("团队…", "Team…")}
                   </Button>
                 </div>
               </div>
@@ -645,9 +647,9 @@ export function Hosts() {
           ) : rows.length === 0 ? (
             <div className="grid flex-1 place-items-center text-center">
               <div>
-                <div className="text-callout font-semibold">No host matches</div>
+                <div className="text-callout font-semibold">{tr("没有匹配的主机", "No host matches")}</div>
                 <div className="mt-1 text-caption text-muted">
-                  Press <Kbd>?</Kbd> for the search syntax.
+                  {tr("按", "Press")} <Kbd>?</Kbd> {tr("查看搜索语法。", "for the search syntax.")}
                 </div>
               </div>
             </div>

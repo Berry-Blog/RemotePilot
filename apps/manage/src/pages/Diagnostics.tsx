@@ -118,14 +118,14 @@ export function Diagnostics() {
 
   return (
     <>
-      <PageHeader title="Diagnostics" sub="Open a ticket, read the code to the user, and their app uploads a diagnostics bundle for it." />
+      <PageHeader title="诊断工单" sub="创建工单并把工单码提供给用户，用户客户端即可一键上传诊断包以便排查问题。" />
       <Card>
         <form onSubmit={create} className="flex items-end gap-2">
           <label className="flex flex-1 flex-col gap-1.5">
-            <span className="text-caption font-semibold">Note</span>
-            <TextField maxLength={256} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Who and what, e.g. Dr. Weber, black screen after login" />
+            <span className="text-caption font-semibold">备注</span>
+            <TextField maxLength={256} value={note} onChange={(e) => setNote(e.target.value)} placeholder="记录联系人与故障现象，例如：张三，登录后黑屏" />
           </label>
-          <Button variant="primary">Create ticket</Button>
+          <Button variant="primary">创建诊断工单</Button>
         </form>
       </Card>
       <div className="mt-4">
@@ -133,16 +133,16 @@ export function Diagnostics() {
       </div>
 
       <div className="mb-3 mt-8 flex items-center justify-between gap-3">
-        <h2 className="text-headline font-semibold">Tickets</h2>
+        <h2 className="text-headline font-semibold">工单列表</h2>
         <div className="flex items-center gap-2">
-          <Segmented label="Tickets" value={tab} onChange={showTab} options={[{ value: "active", label: "Active" }, { value: "archived", label: "Archived" }]} />
-          <IconButton label="Refresh" onClick={() => load()}>
+          <Segmented label="工单状态" value={tab} onChange={showTab} options={[{ value: "active", label: "进行中" }, { value: "archived", label: "已归档" }]} />
+          <IconButton label="刷新" onClick={() => load()}>
             <RefreshCw size={16} />
           </IconButton>
         </div>
       </div>
-      {failed.length > 0 && <p className="mb-2 text-caption text-warn">Not reachable: {failed.join("; ")}</p>}
-      <Table head={["Ticket", tab === "archived" ? "Created · closed" : "Created", "Upload", ""]} empty={list && !list.length ? (tab === "archived" ? "No closed tickets in the last 90 days." : "No tickets in the last 7 days.") : false}>
+      {failed.length > 0 && <p className="mb-2 text-caption text-warn">以下中继不可达：{failed.join("; ")}</p>}
+      <Table head={["工单码", tab === "archived" ? "创建 · 归档时间" : "创建时间", "上传状态", ""]} empty={list && !list.length ? (tab === "archived" ? "过去 90 天内无已归档工单。" : "过去 7 天内无诊断工单。") : false}>
         {(list ?? [])
           .sort((a, b) => b.created - a.created)
           .map((t) => {

@@ -67,17 +67,17 @@ const AppCtx = createContext<Ctx>(null!);
 export const useApp = () => useContext(AppCtx);
 
 const PAGES = [
-  { id: "home", label: "Status and relays", icon: Activity, el: Home },
-  { id: "policy", label: "Policy", icon: ShieldCheck, el: Policy },
-  { id: "devices", label: "Devices", icon: Monitor, el: Devices },
-  { id: "sessions", label: "Sessions", icon: History, el: Sessions },
-  { id: "activity", label: "Team activity", icon: ListChecks, el: TeamActivity },
-  { id: "team", label: "Team", icon: Users, el: Team },
-  { id: "releases", label: "Releases", icon: Package, el: Releases },
-  { id: "page", label: "Download page", icon: FileCode2, el: DownloadPage },
-  { id: "custom", label: "Custom apps", icon: Palette, el: CustomApps },
-  { id: "diag", label: "Diagnostics", icon: Stethoscope, el: Diagnostics },
-  { id: "keys", label: "Keys", icon: KeyRound, el: Keys },
+  { id: "home", label: "状态与中继", icon: Activity, el: Home },
+  { id: "policy", label: "策略管理", icon: ShieldCheck, el: Policy },
+  { id: "devices", label: "设备列表", icon: Monitor, el: Devices },
+  { id: "sessions", label: "会话审计", icon: History, el: Sessions },
+  { id: "activity", label: "团队动态", icon: ListChecks, el: TeamActivity },
+  { id: "team", label: "团队成员", icon: Users, el: Team },
+  { id: "releases", label: "版本发布", icon: Package, el: Releases },
+  { id: "page", label: "下载页面", icon: FileCode2, el: DownloadPage },
+  { id: "custom", label: "定制客户端", icon: Palette, el: CustomApps },
+  { id: "diag", label: "诊断工单", icon: Stethoscope, el: Diagnostics },
+  { id: "keys", label: "密钥管理", icon: KeyRound, el: Keys },
 ] as const;
 export type PageId = (typeof PAGES)[number]["id"];
 
@@ -203,7 +203,7 @@ export function App() {
               <rect x="236" y="300" width="352" height="248" rx="44" fill="none" stroke="currentColor" strokeWidth="56" />
               <rect x="436" y="476" width="352" height="248" rx="44" fill="currentColor" fillOpacity="0.25" stroke="currentColor" strokeWidth="56" />
             </svg>
-            <span className="text-callout font-semibold">Tether Manage</span>
+            <span className="text-callout font-semibold">RemotePilot 管理台</span>
           </div>
           {pages.map(({ id, label, icon: Icon }) => (
             <button
@@ -223,21 +223,21 @@ export function App() {
           ))}
           <div className="mt-auto px-2.5 pb-1">
             <p className="truncate text-footnote text-muted" title={state.servers.join("\n")}>
-              {state.servers.length} relay{state.servers.length === 1 ? "" : "s"}
+              共 {state.servers.length} 台服务器
             </p>
             {acc.session && (
               <div className="mt-2 text-footnote">
                 <p className="truncate font-semibold" title={state.signin.upn}>
                   {state.signin.name}
                 </p>
-                <p className="text-muted">{acc.roles.length ? acc.roles.map((r) => ROLE_TEXT[r]).join(", ") : "No Tether Manage role"}</p>
+                <p className="text-muted">{acc.roles.length ? acc.roles.map((r) => ROLE_TEXT[r]).join(", ") : "无管理台角色"}</p>
                 {state.signin.alarm && (
                   <p role="alert" className="mt-1 text-danger">
                     {state.signin.alarm}
                   </p>
                 )}
                 <button onClick={signOut} className="mt-1 flex items-center gap-1.5 text-accent">
-                  <LogOut size={12} /> Sign out
+                  <LogOut size={12} /> 退出登录
                 </button>
               </div>
             )}
@@ -249,17 +249,17 @@ export function App() {
                 }}
                 className="mt-2 flex items-center gap-1.5 text-footnote text-accent"
               >
-                <Lock size={12} /> Lock
+                <Lock size={12} /> 锁定密钥库
               </button>
             ) : (
               acc.roles.includes("key-holder") &&
               state.exists && (
                 <button onClick={() => setUnlocking(true)} className="mt-2 flex items-center gap-1.5 text-footnote text-accent">
-                  <Unlock size={12} /> Unlock the keys
+                  <Unlock size={12} /> 解锁密钥库
                 </button>
               )
             )}
-            {acc.vault && acc.session && !can(acc, "sign") && <p className="mt-1 text-footnote text-warn">Signed in without the KeyHolder role: the keys do not sign.</p>}
+            {acc.vault && acc.session && !can(acc, "sign") && <p className="mt-1 text-footnote text-warn">当前登录账号无 KeyHolder 角色，无法执行签名发布。</p>}
           </div>
         </nav>
         <main className="flex min-w-0 flex-1 flex-col">

@@ -17,13 +17,13 @@ interface Client extends CmClient {
   recording: boolean;
 }
 
-const PERMS: { key: keyof Client; perm: string; label: string; icon: typeof Keyboard }[] = [
-  { key: "keyboard", perm: "keyboard", label: "Control mouse and keyboard", icon: Keyboard },
-  { key: "clipboard", perm: "clipboard", label: "Use clipboard", icon: Clipboard },
-  { key: "file", perm: "file", label: "Transfer files", icon: FolderSync },
-  { key: "audio", perm: "audio", label: "Hear this computer's audio", icon: Mic },
-  { key: "restart", perm: "restart", label: "Restart this computer", icon: RotateCcw },
-  { key: "recording", perm: "recording", label: "Record the session", icon: Video },
+const PERMS: { key: keyof Client; perm: string; zh: string; en: string; icon: typeof Keyboard }[] = [
+  { key: "keyboard", perm: "keyboard", zh: "控制鼠标和键盘", en: "Control mouse and keyboard", icon: Keyboard },
+  { key: "clipboard", perm: "clipboard", zh: "同步剪贴板", en: "Use clipboard", icon: Clipboard },
+  { key: "file", perm: "file", zh: "传输文件", en: "Transfer files", icon: FolderSync },
+  { key: "audio", perm: "audio", zh: "收听本机音频", en: "Hear this computer's audio", icon: Mic },
+  { key: "restart", perm: "restart", zh: "重启本机", en: "Restart this computer", icon: RotateCcw },
+  { key: "recording", perm: "recording", zh: "录制会话屏幕", en: "Record the session", icon: Video },
 ];
 
 function useElapsed(since: number) {
@@ -123,7 +123,7 @@ export function ConnectionManager() {
         <ClientView key={c.id} c={c} since={since.get(c.id) ?? Date.now()} agent={agent[c.id]} msgs={chat[c.id] ?? []} onMsg={(m) => setChat((x) => ({ ...x, [c.id]: [...(x[c.id] ?? []), m] }))} />
       ) : (
         // The shown connection ended and only requests are left: none is put under the pointer.
-        <div className="grid flex-1 place-items-center px-6 text-center text-caption text-muted">The connection ended. Choose a waiting request above.</div>
+        <div className="grid flex-1 place-items-center px-6 text-center text-caption text-muted">{t("当前连接已结束，请在上方选择等待中的请求。", "The connection ended. Choose a waiting request above.")}</div>
       )}
       {consents[0] && <RecordConsent r={consents[0]} onAnswer={(allow) => answerConsent(consents[0], allow)} />}
     </div>
@@ -139,21 +139,22 @@ interface ConsentRequest {
 
 /** Nothing is recorded until the user answers; there is no way to dismiss it without answering. */
 function RecordConsent({ r, onAnswer }: { r: ConsentRequest; onAnswer: (allow: boolean) => void }) {
+  const { t } = useLang();
   return (
     <Modal width={340}>
       <div className="flex flex-col items-center text-center">
         <div className="grid h-12 w-12 place-items-center rounded-full bg-parchment">
           <Video size={22} className="text-danger" />
         </div>
-        <div className="mt-4 text-headline font-semibold">Recording request</div>
+        <div className="mt-4 text-headline font-semibold">{t("录屏授权请求", "Recording request")}</div>
         {r.peer_name && <div className="mt-1 text-caption text-muted">{r.peer_name}</div>}
-        <p className="mt-3 text-callout">{r.text || "The technician wants to record this session. Allow?"}</p>
+        <p className="mt-3 text-callout">{r.text || t("远端控制者请求录制本次会话屏幕，是否允许？", "The technician wants to record this session. Allow?")}</p>
         <div className="mt-6 flex w-full gap-2">
           <Button className="flex-1" onClick={() => onAnswer(false)}>
-            Deny
+            {t("拒绝", "Deny")}
           </Button>
           <Button variant="primary" className="flex-1" onClick={() => onAnswer(true)}>
-            Allow
+            {t("允许", "Allow")}
           </Button>
         </div>
       </div>
@@ -162,6 +163,7 @@ function RecordConsent({ r, onAnswer }: { r: ConsentRequest; onAnswer: (allow: b
 }
 
 function ClientView({ c, since, agent, msgs, onMsg }: { c: Client; since: number; agent?: string; msgs: { me: boolean; text: string }[]; onMsg: (m: { me: boolean; text: string }) => void }) {
+  const { lang, t } = useLang();
   const elapsed = useElapsed(since);
   const [perm, setPerm] = useState(c);
   const [text, setText] = useState("");
@@ -194,7 +196,7 @@ function ClientView({ c, since, agent, msgs, onMsg }: { c: Client; since: number
         <div className="grid h-12 w-12 place-items-center rounded-full bg-accent text-callout font-semibold text-on-accent">{initials}</div>
         <div className="min-w-0 flex-1">
           <div className="truncate text-callout font-semibold" title={c.name || undefined}>
-            {c.name || "Unknown"}
+            {c.name || t("未知设备", "Unknown")}
           </div>
           <div className="font-mono text-footnote text-muted">{formatId(c.peer_id)}</div>
         </div>
@@ -208,8 +210,8 @@ function ClientView({ c, since, agent, msgs, onMsg }: { c: Client; since: number
           value={tab}
           onChange={setTab}
           options={[
-            { value: "perm", label: "Permissions" },
-            { value: "chat", label: `Chat${unread ? ` (${unread} new)` : ""}` },
+            { value: "perm", label: t("权限控制", "Permissions") },
+            { value: "chat", label: t(`聊天${unread ? ` (${unread} 条未读)` : ""}`, `Chat${unread ? ` (${unread} new)` : ""}`) },
           ]}
         />
       </div>
@@ -220,7 +222,10 @@ function ClientView({ c, since, agent, msgs, onMsg }: { c: Client; since: number
           <div className="mb-3 flex shrink-0 items-start gap-2 rounded-xl bg-warn/10 px-3 py-2.5 text-caption text-ink">
             <ShieldAlert size={16} className="mt-0.5 shrink-0 text-warn" />
             <span>
-              {requestText(c, formatId(c.peer_id))} Accept only if you expect it; End session stops it at any time.
+              {t(
+                `${c.name || formatId(c.peer_id)} 请求访问此电脑。仅在您确认信任对方时点击“接受”，随时可点击“结束会话”断开。`,
+                `${requestText(c, formatId(c.peer_id))} Accept only if you expect it; End session stops it at any time.`,
+              )}
             </span>
           </div>
         )}
@@ -232,7 +237,9 @@ function ClientView({ c, since, agent, msgs, onMsg }: { c: Client; since: number
         )}
         {tab === "perm" || !chatOn ? (
           <div className="space-y-1">
-            {PERMS.map(({ key, perm: name, label, icon: Icon }) => (
+            {PERMS.map(({ key, perm: name, zh, en, icon: Icon }) => {
+              const label = lang === "zh-CN" ? zh : en;
+              return (
               <div key={name} className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-parchment">
                 <Icon size={16} className="text-muted" />
                 <span className="flex-1 text-caption">{label}</span>
@@ -249,7 +256,8 @@ function ClientView({ c, since, agent, msgs, onMsg }: { c: Client; since: number
                   }}
                 />
               </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div className="flex min-h-40 flex-1 flex-col">
@@ -257,7 +265,7 @@ function ClientView({ c, since, agent, msgs, onMsg }: { c: Client; since: number
               {msgs.length === 0 && (
                 <div className="flex flex-col items-center pt-8 text-caption text-muted">
                   <MessageSquare size={20} className="mb-2" />
-                  No messages
+                  {t("暂无聊天消息", "No messages")}
                 </div>
               )}
               {msgs.map((m, i) => (
@@ -280,8 +288,8 @@ function ClientView({ c, since, agent, msgs, onMsg }: { c: Client; since: number
                 );
               }}
             >
-              <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Message" aria-label="Message" className="h-9 flex-1 rounded-xl border border-hairline bg-parchment px-3.5 text-caption outline-none focus-visible:border-focus" />
-              <button aria-label="Send" className="grid h-9 w-9 place-items-center rounded-full bg-accent text-on-accent">
+              <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t("输入消息…", "Message")} aria-label={t("消息", "Message")} className="h-9 flex-1 rounded-xl border border-hairline bg-parchment px-3.5 text-caption outline-none focus-visible:border-focus" />
+              <button aria-label={t("发送", "Send")} className="grid h-9 w-9 place-items-center rounded-full bg-accent text-on-accent">
                 <Send size={15} />
               </button>
             </form>
@@ -292,16 +300,16 @@ function ClientView({ c, since, agent, msgs, onMsg }: { c: Client; since: number
       <div className="mt-4 flex shrink-0 gap-2">
         {c.authorized ? (
           <Button variant="danger" size="lg" className="flex-1" onClick={() => invoke("cm_close", { id: c.id })}>
-            End session
+            {t("结束会话", "End session")}
           </Button>
         ) : (
           <>
             <Button size="lg" className="flex-1" onClick={() => invoke("cm_close", { id: c.id })}>
-              Decline
+              {t("拒绝", "Decline")}
             </Button>
             {/* No initial focus: a key press meant for another window must not accept. */}
             <Button variant="primary" size="lg" className="flex-1" onClick={() => invoke("cm_authorize", { id: c.id })}>
-              Accept
+              {t("接受", "Accept")}
             </Button>
           </>
         )}

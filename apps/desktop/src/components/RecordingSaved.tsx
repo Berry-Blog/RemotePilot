@@ -4,8 +4,10 @@ import { CheckCircle2, FolderOpen, Loader2, Play, TriangleAlert, X } from "lucid
 import { Button, IconButton } from "./ui";
 import { onRecordings, recordingsApi, reduceCard, type SavedCard } from "../lib/recordings";
 import { errorText, usePolicy } from "../lib/policy";
+import { useLang } from "../lib/i18n";
 
 export function RecordingSaved({ onChange }: { onChange?: () => void }) {
+  const { t } = useLang();
   const [card, setCard] = useState<SavedCard | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const eff = usePolicy();
@@ -32,24 +34,24 @@ export function RecordingSaved({ onChange }: { onChange?: () => void }) {
       <div className="flex items-start gap-3">
         <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-ok" />
         <div className="min-w-0 flex-1">
-          <div className="text-callout font-semibold">{card.files.length > 1 ? `${card.files.length} recordings saved` : "Recording saved"}</div>
+          <div className="text-callout font-semibold">{card.files.length > 1 ? t(`已保存 ${card.files.length} 个录屏文件`, `${card.files.length} recordings saved`) : t("录屏已保存", "Recording saved")}</div>
           <div className="mt-0.5 truncate font-mono text-footnote text-muted" title={card.files.map((x) => x.name).join("\n")}>
             {f.name}
           </div>
           {card.upload === "uploading" && (
             <div className="mt-2 flex items-center gap-1.5 text-footnote text-muted">
-              <Loader2 size={12} className="animate-spin" /> Uploading to {target}…
+              <Loader2 size={12} className="animate-spin" /> {t(`正在上传至 ${target}…`, `Uploading to ${target}…`)}
             </div>
           )}
-          {card.upload === "uploaded" && <div className="mt-2 text-footnote text-ok">Uploaded to {target}.</div>}
+          {card.upload === "uploaded" && <div className="mt-2 text-footnote text-ok">{t(`已上传至 ${target}。`, `Uploaded to ${target}.`)}</div>}
           {card.upload === "failed" && (
             <div className="mt-2 flex items-start gap-1.5 text-footnote text-warn" title={card.error}>
-              <TriangleAlert size={12} className="mt-0.5 shrink-0" /> Upload failed. Tether retries at the next session or start.
+              <TriangleAlert size={12} className="mt-0.5 shrink-0" /> {t("上传失败，将在下次会话或启动时自动重试。", "Upload failed. RemotePilot retries at the next session or start.")}
             </div>
           )}
           {err && <div className="mt-2 text-footnote text-danger">{err}</div>}
         </div>
-        <IconButton label="Dismiss" className="-mr-2 -mt-2 !h-8 !w-8" onClick={() => setCard(null)}>
+        <IconButton label={t("关闭", "Dismiss")} className="-mr-2 -mt-2 !h-8 !w-8" onClick={() => setCard(null)}>
           <X size={15} />
         </IconButton>
       </div>
@@ -57,10 +59,10 @@ export function RecordingSaved({ onChange }: { onChange?: () => void }) {
       {!(card.upload === "uploaded" && eff?.values["recording.keep-local"] === "N") && (
       <div className="mt-4 flex gap-2 pl-8">
         <Button size="sm" variant="primary" onClick={() => act(recordingsApi.play(f.name))}>
-          <Play size={14} /> Open
+          <Play size={14} /> {t("播放", "Open")}
         </Button>
         <Button size="sm" onClick={() => act(recordingsApi.reveal(f.name))}>
-          <FolderOpen size={14} /> Show in folder
+          <FolderOpen size={14} /> {t("打开所在目录", "Show in folder")}
         </Button>
       </div>
       )}

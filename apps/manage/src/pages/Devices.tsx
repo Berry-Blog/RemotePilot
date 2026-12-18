@@ -72,47 +72,47 @@ export function Devices() {
 
   return (
     <>
-      <PageHeader title="Devices" sub="Every Tether app that checked in with any relay during the last 180 days. Group changes go into the policy draft; publish them from the bar above.">
-        <IconButton label="Refresh" onClick={load}>
+      <PageHeader title="设备管理" sub="过去 180 天内向任意中继签到的所有 RemotePilot 设备。分组调整会保存在策略草稿中，请在顶部策略栏点击发布。">
+        <IconButton label="刷新" onClick={load}>
           <RefreshCw size={16} />
         </IconButton>
       </PageHeader>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <TextField className="max-w-56 rounded-full" placeholder="Search ID, uuid, IP…" aria-label="Search devices" value={q} onChange={(e) => setQ(e.target.value)} />
+        <TextField className="max-w-56 rounded-full" placeholder="搜索设备 ID、UUID、IP…" aria-label="搜索设备" value={q} onChange={(e) => setQ(e.target.value)} />
         <Segmented<"all" | "today">
-          label="Last seen"
+          label="活跃时间"
           value={when}
           onChange={setWhen}
           options={[
-            { value: "all", label: "All", count: all.length },
-            { value: "today", label: "Active today", count: activeToday },
+            { value: "all", label: "全部", count: all.length },
+            { value: "today", label: "今日活跃", count: activeToday },
           ]}
         />
-        <Select className={`max-w-40 ${os ? "border-accent! font-semibold" : ""}`} aria-label="Operating system" value={os} onChange={(e) => setOs(e.target.value)}>
-          <option value="">Any OS</option>
+        <Select className={`max-w-40 ${os ? "border-accent! font-semibold" : ""}`} aria-label="操作系统" value={os} onChange={(e) => setOs(e.target.value)}>
+          <option value="">全部系统</option>
           {families.map((f) => (
             <option key={f} value={f}>
               {familyName(f)} ({all.filter((d) => family(d.os) === f).length})
             </option>
           ))}
         </Select>
-        <Select className={`max-w-40 ${version ? "border-accent! font-semibold" : ""}`} aria-label="App version" value={version} onChange={(e) => setVersion(e.target.value)}>
-          <option value="">Any version</option>
+        <Select className={`max-w-40 ${version ? "border-accent! font-semibold" : ""}`} aria-label="客户端版本" value={version} onChange={(e) => setVersion(e.target.value)}>
+          <option value="">全部版本</option>
           {versions.map((v) => (
             <option key={v} value={v}>
               {v} ({all.filter((d) => d.version === v).length})
             </option>
           ))}
         </Select>
-        <Select className={`max-w-40 ${profile ? "border-accent! font-semibold" : ""}`} aria-label="Profile" value={profile} onChange={(e) => setProfile(e.target.value)}>
-          <option value="">Any profile</option>
-          <option value="technician">Technician</option>
-          <option value="customer">Customer</option>
+        <Select className={`max-w-40 ${profile ? "border-accent! font-semibold" : ""}`} aria-label="角色配置" value={profile} onChange={(e) => setProfile(e.target.value)}>
+          <option value="">全部类型</option>
+          <option value="technician">主控端 (Technician)</option>
+          <option value="customer">受控端 (Customer)</option>
         </Select>
-        <Select className={`max-w-40 ${group ? "border-accent! font-semibold" : ""}`} aria-label="Group" value={group} onChange={(e) => setGroup(e.target.value)}>
-          <option value="">Any group</option>
-          <option value="-">No group</option>
+        <Select className={`max-w-40 ${group ? "border-accent! font-semibold" : ""}`} aria-label="设备分组" value={group} onChange={(e) => setGroup(e.target.value)}>
+          <option value="">全部分组</option>
+          <option value="-">未分组</option>
           {Object.keys(draft.groups).map((g) => (
             <option key={g}>{g}</option>
           ))}
@@ -121,8 +121,8 @@ export function Devices() {
       <p className="mb-4 text-caption text-muted">
         {devices ? (
           <>
-            Showing <span className="font-semibold text-ink">{rows.length}</span> of {all.length} devices · {activeToday} active today (last seen since 00:00 local time)
-            {liveSerial != null && ` · ${all.filter((d) => d.serial < liveSerial).length} not on the live policy (serial ${liveSerial}) yet`}
+            显示 <span className="font-semibold text-ink">{rows.length}</span> / {all.length} 台设备 · 今日活跃 {activeToday} 台
+            {liveSerial != null && ` · ${all.filter((d) => d.serial < liveSerial).length} 台尚未更新至最新线上策略（序号 ${liveSerial}）`}
             {filtered && (
               <button
                 className="ml-2 text-accent"
@@ -135,21 +135,21 @@ export function Devices() {
                   setGroup("");
                 }}
               >
-                Clear filters
+                清除筛选
               </button>
             )}
           </>
         ) : (
-          "Reading devices from every relay…"
+          "正在从各中继读取设备列表…"
         )}
       </p>
       <div className="mb-4 flex flex-col gap-1">
         <ErrorText error={error} />
         {failed.map((f) => (
-          <ErrorText key={f} error={`Devices of one relay are missing: ${f}`} />
+          <ErrorText key={f} error={`部分中继设备读取失败：${f}`} />
         ))}
       </div>
-      <Table head={["Device", "App", "Policy", "Last seen", "Group"]} empty={devices && !rows.length ? (filtered ? "No device matches the filters." : "No device has checked in yet.") : false}>
+      <Table head={["设备", "客户端", "策略版本", "最近活跃", "分组"]} empty={devices && !rows.length ? (filtered ? "没有符合筛选条件的设备。" : "暂无设备签到。") : false}>
         {pg.items.map((d) => {
           const groups = Object.entries(draft.groups).filter(([, g]) => g.profile === d.profile);
           const stale = liveSerial != null && d.serial < liveSerial;
@@ -170,11 +170,11 @@ export function Devices() {
                   {d.serial}
                   {liveSerial != null &&
                     (stale ? (
-                      <Badge tone="warn" title={`Live is serial ${liveSerial}. The device picks it up at its next policy check.`}>
-                        Stale
+                      <Badge tone="warn" title={`线上策略序号为 ${liveSerial}，设备将在下次轮询时自动拉取更新。`}>
+                        待同步
                       </Badge>
                     ) : (
-                      <Badge tone="ok">Current</Badge>
+                      <Badge tone="ok">最新</Badge>
                     ))}
                 </span>
               </td>
@@ -185,8 +185,8 @@ export function Devices() {
                 <Sub mono>{d.ip}</Sub>
               </td>
               <td>
-                <Select className="min-w-36" aria-label={`Group of ${d.id || d.uuid}`} value={draft.assignments[d.uuid] ?? ""} onChange={(e) => assign(d.uuid, e.target.value)}>
-                  <option value="">No group</option>
+                <Select className="min-w-36" aria-label={`设备 ${d.id || d.uuid} 的分组`} value={draft.assignments[d.uuid] ?? ""} onChange={(e) => assign(d.uuid, e.target.value)}>
+                  <option value="">未分组</option>
                   {groups.map(([name]) => (
                     <option key={name}>{name}</option>
                   ))}

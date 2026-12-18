@@ -3,6 +3,7 @@ import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, CheckCircle2, File, Folder
 import { formatId, invoke, subscribe, videoChannel } from "../lib/ipc";
 import { Button, IconButton, Logo, Modal, TextField, TitleBar } from "../components/ui";
 import { errorText } from "../lib/policy";
+import { useLang } from "../lib/i18n";
 import { clickSelect, emptySelection, moveSelect, selectAll } from "../lib/selection";
 import { passwordWhy, RESUME_GRACE_MS } from "../lib/login";
 import { DRIVES, join, parent } from "../lib/paths";
@@ -56,6 +57,7 @@ let nextJob = 1;
 const MAX_RUNNING = 2;
 
 export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; peer: string }) {
+  const { t } = useLang();
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [password, setPassword] = useState<null | { wrong: boolean; why: string | null }>(null);
@@ -245,17 +247,19 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
             setPw("");
           }}
         >
-          <div className="text-callout font-semibold">Password required</div>
-          <div className={`mt-1 text-caption ${password.wrong ? "text-danger" : "text-muted"}`}>{password.wrong ? "Wrong password, try again" : "Enter the one-time password shown on the remote device"}</div>
+          <div className="text-callout font-semibold">{t("需要验证密码", "Password required")}</div>
+          <div className={`mt-1 text-caption ${password.wrong ? "text-danger" : "text-muted"}`}>
+            {password.wrong ? t("密码错误，请重试", "Wrong password, try again") : t("请输入对方设备上显示的临时或固定访问密码", "Enter the one-time password shown on the remote device")}
+          </div>
           {password.why && <div className="mt-1 text-footnote">{password.why}</div>}
-          <div className="mt-1 text-footnote text-muted">Or ask the person there to click Accept: this window then continues by itself.</div>
-          <input type="password" autoFocus aria-label="Password" value={pw} onChange={(e) => setPw(e.target.value)} className="mt-3 h-10 w-full rounded-xl border border-hairline bg-parchment px-3.5 text-caption outline-none focus-visible:border-focus" />
+          <div className="mt-1 text-footnote text-muted">{t("也可请对方直接在屏幕上点击“接受”，验证通过后会自动进入。", "Or ask the person there to click Accept: this window then continues by itself.")}</div>
+          <input type="password" autoFocus aria-label={t("密码", "Password")} value={pw} onChange={(e) => setPw(e.target.value)} className="mt-3 h-10 w-full rounded-xl border border-hairline bg-parchment px-3.5 text-caption outline-none focus-visible:border-focus" />
           <label className="mt-3 flex items-center gap-2 text-caption text-muted">
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="accent-[var(--accent)]" />
-            Remember password for this device
+            {t("记住此设备的密码", "Remember password for this device")}
           </label>
           <Button type="submit" variant="primary" className="mt-3 w-full" disabled={!pw}>
-            Connect
+            {t("连接", "Connect")}
           </Button>
         </form>
       </Shell>
@@ -268,13 +272,13 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
         <div className="mx-4 mb-2 flex items-center gap-2 rounded-xl bg-danger/10 px-3 py-2 text-caption text-danger">
           <XCircle size={15} /> {error}
           <button className="ml-auto text-footnote underline" onClick={() => setError(null)}>
-            Dismiss
+            {t("关闭", "Dismiss")}
           </button>
         </div>
       )}
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-3 px-4">
         <Pane
-          title="This computer"
+          title={t("本机电脑", "This computer")}
           icon={<HardDrive size={15} />}
           path={local.path}
           entries={local.entries}
@@ -284,23 +288,23 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
           onNewFolder={local.path && local.path !== DRIVES ? () => setNewFolder({ remote: false, name: "" }) : undefined}
           onTransfer={(es) => transfer("local", es)}
           transferIcon={<ArrowUpFromLine size={15} />}
-          transferLabel="Upload"
+          transferLabel={t("上传", "Upload")}
           onDropFrom="remote"
           onDrop={(names) => transfer("remote", remote.entries.filter((x) => names.includes(x.name)))}
         />
         <Pane
-          title={hostname || "Remote"}
+          title={hostname || t("远程设备", "Remote")}
           icon={<HardDrive size={15} />}
           path={remote.path}
           entries={remote.entries}
           loading={!connected}
-          loadingText={failed ? "Not connected." : waiting ? "Waiting for the person at the remote computer to click Accept…" : "Connecting…"}
+          loadingText={failed ? t("未连接。", "Not connected.") : waiting ? t("正在等待对方点击“接受”…", "Waiting for the person at the remote computer to click Accept…") : t("正在连接…", "Connecting…")}
           onOpen={(e) => loadRemote(join(remote.path, e.name, remoteSep))}
           onUp={() => loadRemote(parent(remote.path, remoteSep))}
           onRefresh={() => loadRemote(remote.path)}
           onTransfer={(es) => transfer("remote", es)}
           transferIcon={<ArrowDownToLine size={15} />}
-          transferLabel="Download"
+          transferLabel={t("下载", "Download")}
           onNewFolder={remote.path && remote.path !== DRIVES ? () => setNewFolder({ remote: true, name: "" }) : undefined}
           onDelete={setToDelete}
           onDropFrom="local"
@@ -328,15 +332,17 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
               invoke("fs_create_dir", { key, id, path, isRemote: newFolder.remote }).catch((e) => setError(errorText(e)));
             }}
           >
-            <h2 className="text-headline font-semibold">New folder</h2>
-            <p className="mt-2 text-callout text-muted">Created on {newFolder.remote ? "the remote device" : "this computer"} in {(newFolder.remote ? remote.path : local.path) || "the current folder"}.</p>
-            <TextField className="mt-4" aria-label="Folder name" placeholder="Folder name" value={newFolder.name} onChange={(e) => setNewFolder({ ...newFolder, name: e.target.value.slice(0, 255) })} />
+            <h2 className="text-headline font-semibold">{t("新建文件夹", "New folder")}</h2>
+            <p className="mt-2 text-callout text-muted">
+              {t(`将在${newFolder.remote ? "远程设备" : "本机电脑"}的 ${(newFolder.remote ? remote.path : local.path) || "当前目录"} 中创建。`, `Created on ${newFolder.remote ? "the remote device" : "this computer"} in ${(newFolder.remote ? remote.path : local.path) || "the current folder"}.`)}
+            </p>
+            <TextField className="mt-4" aria-label={t("文件夹名称", "Folder name")} placeholder={t("输入文件夹名称", "Folder name")} value={newFolder.name} onChange={(e) => setNewFolder({ ...newFolder, name: e.target.value.slice(0, 255) })} />
             <div className="mt-6 flex gap-2">
               <Button type="button" className="flex-1" onClick={() => setNewFolder(null)}>
-                Cancel
+                {t("取消", "Cancel")}
               </Button>
               <Button type="submit" variant="primary" className="flex-1" disabled={!newFolder.name.trim()}>
-                Create
+                {t("创建", "Create")}
               </Button>
             </div>
           </form>
@@ -345,16 +351,16 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
       {existing[0] && <Overwrite key={`${existing[0].id}:${existing[0].file_num}`} x={existing[0]} onAnswer={(o, rest) => answerExisting(existing[0], o, rest)} />}
       {toDelete && (
         <Modal width={360} onClose={() => setToDelete(null)}>
-          <h2 className="text-headline font-semibold">{toDelete.length === 1 ? `Delete "${toDelete[0].name}"?` : `Delete ${toDelete.length} items?`}</h2>
+          <h2 className="text-headline font-semibold">{toDelete.length === 1 ? t(`确定删除“${toDelete[0].name}”？`, `Delete "${toDelete[0].name}"?`) : t(`确定删除选中的 ${toDelete.length} 项？`, `Delete ${toDelete.length} items?`)}</h2>
           <p className="mt-2 text-callout text-muted">
-            {toDelete.length === 1 ? "It is" : "They are"} deleted on the remote device{toDelete.some(isDir) ? ", folders with everything in them" : ""}. This cannot be undone.
+            {t(`将从远程设备永久删除${toDelete.some(isDir) ? "（包含文件夹内全部内容）" : ""}，此操作不可撤销。`, `${toDelete.length === 1 ? "It is" : "They are"} deleted on the remote device${toDelete.some(isDir) ? ", folders with everything in them" : ""}. This cannot be undone.`)}
           </p>
           <div className="mt-6 flex gap-2">
             <Button className="flex-1" onClick={() => setToDelete(null)}>
-              Cancel
+              {t("取消", "Cancel")}
             </Button>
             <Button variant="danger" className="flex-1" data-autofocus onClick={() => removeRemote(toDelete)}>
-              Delete
+              {t("删除", "Delete")}
             </Button>
           </div>
         </Modal>
@@ -365,25 +371,28 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
 
 /** A file with this name exists at the destination: overwrite or skip, for this file or the rest of the job. Escape skips. */
 function Overwrite({ x, onAnswer }: { x: Existing; onAnswer: (overwrite: boolean, rest: boolean) => void }) {
+  const { t } = useLang();
   const [rest, setRest] = useState(false);
   return (
     <Modal width={400} onClose={() => onAnswer(false, false)}>
-      <h2 className="text-headline font-semibold">Replace the existing file?</h2>
+      <h2 className="text-headline font-semibold">{t("覆盖已有文件？", "Replace the existing file?")}</h2>
       <p className="mt-2 break-all font-mono text-caption">{x.to}</p>
       <p className="mt-2 text-callout text-muted">
-        A file with this name already exists on {x.is_upload ? "the remote device" : "this computer"}
-        {x.is_identical ? " and has the same content" : ""}. Overwriting replaces it; this cannot be undone.
+        {t(
+          `${x.is_upload ? "远程设备" : "本机电脑"}已存在同名文件${x.is_identical ? "（内容相同）" : ""}。覆盖将替换原文件且不可撤销。`,
+          `A file with this name already exists on ${x.is_upload ? "the remote device" : "this computer"}${x.is_identical ? " and has the same content" : ""}. Overwriting replaces it; this cannot be undone.`,
+        )}
       </p>
       <label className="mt-4 flex items-center gap-2 text-caption">
         <input type="checkbox" checked={rest} onChange={(e) => setRest(e.target.checked)} className="accent-[var(--accent)]" />
-        Do the same for the rest of this transfer
+        {t("对本次传输中的其余冲突执行相同操作", "Do the same for the rest of this transfer")}
       </label>
       <div className="mt-6 flex gap-2">
         <Button className="flex-1" onClick={() => onAnswer(false, rest)}>
-          Skip
+          {t("跳过", "Skip")}
         </Button>
         <Button variant="danger" className="flex-1" onClick={() => onAnswer(true, rest)}>
-          Overwrite
+          {t("覆盖", "Overwrite")}
         </Button>
       </div>
     </Modal>
@@ -395,11 +404,12 @@ function sortEntries(e: Entry[]) {
 }
 
 function Shell({ title, children }: { title: string; children: React.ReactNode }) {
+  const { t } = useLang();
   return (
     <div className="flex h-full flex-col">
       <TitleBar>
         <Logo size={20} />
-        <span className="text-caption font-semibold">File transfer</span>
+        <span className="text-caption font-semibold">{t("文件传输", "File transfer")}</span>
         <span className="truncate text-caption text-muted">{title}</span>
       </TitleBar>
       {children}
@@ -427,6 +437,7 @@ interface PaneProps {
 }
 
 function Pane(p: PaneProps) {
+  const { t } = useLang();
   const [over, setOver] = useState(false);
   const [sel, setSel] = useState(emptySelection);
   useEffect(() => setSel(emptySelection), [p.path]);
@@ -464,29 +475,29 @@ function Pane(p: PaneProps) {
         <span className="min-w-0 truncate text-caption font-semibold" title={p.title}>{p.title}</span>
         <div className="flex-1" />
         {p.onNewFolder && (
-          <IconButton label="New folder" onClick={p.onNewFolder}>
+          <IconButton label={t("新建文件夹", "New folder")} onClick={p.onNewFolder}>
             <FolderPlus size={15} />
           </IconButton>
         )}
         {p.onDelete && n > 0 && (
-          <IconButton label={n > 1 ? `Delete ${n} items` : "Delete"} onClick={() => p.onDelete!(selected)}>
+          <IconButton label={n > 1 ? t(`删除 ${n} 项`, `Delete ${n} items`) : t("删除", "Delete")} onClick={() => p.onDelete!(selected)}>
             <Trash2 size={15} />
           </IconButton>
         )}
-        <IconButton label="Refresh" onClick={p.onRefresh}>
+        <IconButton label={t("刷新", "Refresh")} onClick={p.onRefresh}>
           <RefreshCw size={15} />
         </IconButton>
         <Button size="sm" variant="primary" disabled={!n} onClick={() => p.onTransfer(selected)}>
           {p.transferIcon} {p.transferLabel}
-          {n > 1 ? ` ${n} items` : ""}
+          {n > 1 ? t(` (${n} 项)`, ` ${n} items`) : ""}
         </Button>
       </div>
       <div className="flex items-center gap-1 border-b border-hairline px-2 py-1.5">
-        <IconButton label="Up" onClick={p.onUp}>
+        <IconButton label={t("返回上级", "Up")} onClick={p.onUp}>
           <ArrowLeft size={15} />
         </IconButton>
         <div className="truncate font-mono text-footnote text-muted" title={p.path}>
-          {p.path || "Drives"}
+          {p.path || t("磁盘驱动器", "Drives")}
         </div>
       </div>
       <div
@@ -498,9 +509,9 @@ function Pane(p: PaneProps) {
         className="min-h-0 flex-1 select-none overflow-y-auto py-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/30"
       >
         {p.loading ? (
-          <div className="grid h-full place-items-center px-4 text-center text-caption text-muted">{p.loadingText ?? "Connecting…"}</div>
+          <div className="grid h-full place-items-center px-4 text-center text-caption text-muted">{p.loadingText ?? t("正在连接…", "Connecting…")}</div>
         ) : p.entries.length === 0 ? (
-          <div className="grid h-full place-items-center text-caption text-muted">Empty folder</div>
+          <div className="grid h-full place-items-center text-caption text-muted">{t("空文件夹", "Empty folder")}</div>
         ) : (
           p.entries.map((e) => (
             <div
@@ -533,6 +544,7 @@ function Pane(p: PaneProps) {
 }
 
 function Jobs({ jobs, onCancel, onClear }: { jobs: Job[]; onCancel: (j: Job) => void; onClear: () => void }) {
+  const { t } = useLang();
   if (!jobs.length) return <div className="h-4" />;
   const finished = jobs.filter((j) => j.state === "done" || j.state === "error").length;
   const total = jobs.reduce((a, j) => a + j.total, 0);
@@ -541,13 +553,13 @@ function Jobs({ jobs, onCancel, onClear }: { jobs: Job[]; onCancel: (j: Job) => 
     <div className="m-4 mt-3 max-h-40 overflow-y-auto rounded-2xl border border-hairline bg-tile">
       <div className="flex items-center justify-between px-3 py-2">
         <span className="text-caption">
-          <span className="font-semibold">Transfers</span>
+          <span className="font-semibold">{t("传输队列", "Transfers")}</span>
           <span className="ml-2 text-muted" data-testid="ft-overall">
-            {finished} of {jobs.length} finished{total && finished < jobs.length ? ` · ${Math.floor((done / total) * 100)}%` : ""}
+            {t(`已完成 ${finished} / ${jobs.length}`, `${finished} of ${jobs.length} finished`)}{total && finished < jobs.length ? ` · ${Math.floor((done / total) * 100)}%` : ""}
           </span>
         </span>
         <button className="text-footnote text-muted hover:text-ink" onClick={onClear}>
-          Clear finished
+          {t("清除已完成", "Clear finished")}
         </button>
       </div>
       {jobs.map((j) => {
@@ -562,10 +574,10 @@ function Jobs({ jobs, onCancel, onClear }: { jobs: Job[]; onCancel: (j: Job) => 
               <div className={`h-full origin-left transition-transform ${j.state === "error" ? "bg-danger" : "bg-accent"}`} style={{ transform: `scaleX(${pct / 100})` }} />
             </div>
             <span className="w-24 text-right font-mono text-footnote text-muted">
-              {j.state === "queued" ? "Queued" : j.state === "running" ? `${fmtSize(j.speed)}/s` : j.state === "done" ? <CheckCircle2 size={15} className="ml-auto text-ok" /> : <span className="text-danger">{j.err ?? "failed"}</span>}
+              {j.state === "queued" ? t("排队中", "Queued") : j.state === "running" ? `${fmtSize(j.speed)}/s` : j.state === "done" ? <CheckCircle2 size={15} className="ml-auto text-ok" /> : <span className="text-danger">{j.err ?? t("失败", "failed")}</span>}
             </span>
             {(j.state === "running" || j.state === "queued") && (
-              <button aria-label={`Cancel ${j.name}`} className="text-muted hover:text-danger" onClick={() => onCancel(j)}>
+              <button aria-label={t(`取消 ${j.name}`, `Cancel ${j.name}`)} className="text-muted hover:text-danger" onClick={() => onCancel(j)}>
                 <XCircle size={15} />
               </button>
             )}

@@ -7,10 +7,10 @@ import { activityCsv, detailText, refused, targetText, who, type ActivityRecord,
 import { Badge, Button, ErrorText, IconButton, Label, PageHeader, Select, Table, TextField } from "../components/ui";
 
 const SPANS = [
-  { value: "1", label: "Last 24 hours" },
-  { value: "7", label: "Last 7 days" },
-  { value: "30", label: "Last 30 days" },
-  { value: "90", label: "Last 90 days" },
+  { value: "1", label: "最近 24 小时" },
+  { value: "7", label: "最近 7 天" },
+  { value: "30", label: "最近 30 天" },
+  { value: "90", label: "最近 90 天" },
 ];
 
 /** What staff did on the relays (design 12.5): every relay's team audit log, newest first. */
@@ -69,12 +69,12 @@ export function TeamActivity() {
 
   return (
     <>
-      <PageHeader title="Team activity" sub="What staff did on every relay: sign-ins, host opens, searches, changes, Tether Manage actions. Kept on the relays; this PC keeps only each relay's last chain head.">
-        <IconButton label="Read again" onClick={() => load()}>
+      <PageHeader title="团队活动" sub="团队成员在各中继服务器上的操作审计记录：登录、打开主机、搜索、策略变更与管理台操作。">
+        <IconButton label="刷新" onClick={() => load()}>
           <RefreshCw size={16} />
         </IconButton>
         <Button onClick={exportCsv} disabled={!data?.records.length}>
-          <Download size={16} /> Export CSV…
+          <Download size={16} /> 导出 CSV…
         </Button>
       </PageHeader>
       <form
@@ -84,7 +84,7 @@ export function TeamActivity() {
           load();
         }}
       >
-        <Label text="Period">
+        <Label text="时间范围">
           <Select value={span} onChange={(e) => setSpan(e.target.value)}>
             {SPANS.map((s) => (
               <option key={s.value} value={s.value}>
@@ -93,16 +93,16 @@ export function TeamActivity() {
             ))}
           </Select>
         </Label>
-        <Label text="Person" hint="Name, user name, oid or key id">
+        <Label text="操作人" hint="姓名、用户名、OID 或密钥 ID">
           <TextField value={actor} onChange={(e) => setActor(e.target.value)} />
         </Label>
-        <Label text="Device" hint="Tether ID or uuid">
+        <Label text="设备" hint="设备 ID 或 UUID">
           <TextField value={device} onChange={(e) => setDevice(e.target.value)} />
         </Label>
-        <Label text="Customer">
+        <Label text="客户">
           <TextField value={customer} onChange={(e) => setCustomer(e.target.value)} />
         </Label>
-        <Label text="Event" hint="e.g. sign-in, report, search, policy-publish">
+        <Label text="事件类型" hint="如 sign-in, report, search, policy-publish">
           <TextField value={event} onChange={(e) => setEvent(e.target.value)} />
         </Label>
         <button type="submit" hidden />
@@ -131,9 +131,9 @@ export function TeamActivity() {
           </p>
         ))}
       {data?.relays.some((r) => r.more) && <p className="mb-2 text-caption text-muted">More records than shown: narrow the period or the filters.</p>}
-      {busy && !data && <p className="text-caption text-muted">Reading…</p>}
+      {busy && !data && <p className="text-caption text-muted">正在读取…</p>}
       {data && (
-        <Table head={["Time", "Relay", "Person", "Event", "Device", "Detail", "Result"]} empty={!data.records.length && "No records for these filters."}>
+        <Table head={["时间", "中继", "操作人", "事件", "设备", "详情", "结果"]} empty={!data.records.length && "当前筛选条件下无记录。"}>
           {data.records.map((r, i) => (
             <tr key={i}>
               <td className="whitespace-nowrap">{when(r.ts)}</td>

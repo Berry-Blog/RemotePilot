@@ -195,18 +195,18 @@ export function Team() {
 
   return (
     <>
-      <PageHeader title="Team" sub="The signed team document: staff sign-in, what each directory role may do, the deny list, and key entries for services and break-glass.">
-        <IconButton label="Reload from the relays" onClick={reloadAll}>
+      <PageHeader title="团队与权限" sub="已签名的团队文档：员工 SSO 登录、目录角色权限、黑名单，以及用于服务与应急维护的密钥条目。">
+        <IconButton label="从中继重新加载" onClick={reloadAll}>
           <RefreshCw size={16} />
         </IconButton>
         {can("sign") ? (
           <Button variant="primary" disabled={!dirty || !!problem} onClick={() => setSheet("publish")} title={problem ?? undefined}>
-            Sign and publish…
+            签名并发布…
           </Button>
         ) : (
           can("propose-team") && (
-            <Button variant="primary" disabled={!dirty || !!problem} onClick={() => setSheet("propose")} title={problem ?? "Stored for a key holder to sign and publish"}>
-              Propose…
+            <Button variant="primary" disabled={!dirty || !!problem} onClick={() => setSheet("propose")} title={problem ?? "提交给密钥持有人签名发布"}>
+              提交提案…
             </Button>
           )
         )}
@@ -252,8 +252,8 @@ export function Team() {
         <fieldset disabled={!editable} className="flex flex-col gap-6">
           <Card>
             <div className="flex items-center justify-between">
-              <h2 className="text-headline font-semibold">Staff sign-in</h2>
-              <Toggle label="Staff sign in with an identity provider" checked={!!draft.oidc} onChange={(v) => edit((d) => ({ ...d, oidc: v ? (d.oidc ?? emptyOidc()) : null, oidc_only: v && d.oidc_only }))} />
+              <h2 className="text-headline font-semibold">员工登录 (SSO / OIDC)</h2>
+              <Toggle label="启用第三方身份提供商 (OIDC) 登录" checked={!!draft.oidc} onChange={(v) => edit((d) => ({ ...d, oidc: v ? (d.oidc ?? emptyOidc()) : null, oidc_only: v && d.oidc_only }))} />
             </div>
             {draft.oidc && (
               <div className="mt-4 grid grid-cols-2 gap-4">

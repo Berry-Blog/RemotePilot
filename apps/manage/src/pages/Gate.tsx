@@ -59,9 +59,9 @@ export function Gate({ state, onDone, onCancel }: { state: AppState; onDone: () 
   };
 
   const copy = {
-    unlock: ["Unlock Tether Manage", "Enter the passphrase that protects your admin and update signing keys."],
-    create: ["Set up Tether Manage", "Create the admin key (signs policies and server requests) and the update signing key. Both stay on this PC, encrypted with your passphrase."],
-    import: ["Import a key backup", "Restore keys exported from Tether Manage on another PC."],
+    unlock: ["解锁 RemotePilot 管理台", "请输入保护您管理员密钥与更新签名密钥的主密码。"],
+    create: ["初始化 RemotePilot 管理台", "创建管理员密钥（用于签发策略与管理请求）及更新签名密钥。私钥仅加密保存在本机，永不上传服务器。"],
+    import: ["导入密钥备份", "从其他电脑导出的加密备份文件中恢复密钥库。"],
   }[mode];
 
   return (
@@ -71,41 +71,41 @@ export function Gate({ state, onDone, onCancel }: { state: AppState; onDone: () 
         <p className="mt-2 text-callout text-muted">{copy[1]}</p>
         <div className="mt-6 flex flex-col gap-4">
           {mode === "import" && (
-            <Label text="Backup file">
+            <Label text="备份文件">
               <div className="flex gap-2">
-                <TextField readOnly aria-label="Backup file" value={file} placeholder="No file chosen" />
+                <TextField readOnly aria-label="备份文件" value={file} placeholder="未选择文件" />
                 <Button
                   type="button"
                   onClick={async () => {
-                    const f = await open({ filters: [{ name: "Tether Manage key backup", extensions: ["json", "tmkeys"] }] });
+                    const f = await open({ filters: [{ name: "RemotePilot 密钥备份", extensions: ["json", "tmkeys"] }] });
                     if (typeof f === "string") setFile(f);
                   }}
                 >
-                  Choose…
+                  选择文件…
                 </Button>
               </div>
             </Label>
           )}
-          <Label text="Passphrase" hint={mode === "create" ? "At least 8 characters. There is no way to recover it: export a backup and keep the passphrase somewhere safe." : undefined}>
+          <Label text="主密码" hint={mode === "create" ? "至少 8 位字符。主密码无法找回，请导出备份并妥善保管密码。" : undefined}>
             <TextField type="password" autoComplete={mode === "create" ? "new-password" : "current-password"} autoFocus value={pass} onChange={(e) => setPass(e.target.value)} />
           </Label>
           {mode === "create" && (
-            <Label text="Repeat passphrase">
+            <Label text="确认主密码">
               <TextField type="password" autoComplete="new-password" value={pass2} onChange={(e) => setPass2(e.target.value)} />
             </Label>
           )}
           <ErrorText error={error} />
           <Button variant="primary" size="lg" disabled={busy || !pass || (mode === "import" && !file)}>
-            {busy ? "Working…" : mode === "unlock" ? "Unlock" : mode === "create" ? "Create keys" : "Import and unlock"}
+            {busy ? "处理中…" : mode === "unlock" ? "解锁" : mode === "create" ? "创建密钥库" : "导入并解锁"}
           </Button>
           {onCancel && (
             <button type="button" className="text-caption text-accent" onClick={onCancel}>
-              Back
+              返回
             </button>
           )}
           {mode === "unlock" ? null : (
             <button type="button" className="text-caption text-accent" onClick={() => setMode(mode === "create" ? "import" : state.exists ? "unlock" : "create")}>
-              {mode === "create" ? "Import a backup instead" : state.exists ? "Back to unlock" : "Create new keys instead"}
+              {mode === "create" ? "改为导入已有备份" : state.exists ? "返回解锁" : "改为新建密钥库"}
             </button>
           )}
         </div>

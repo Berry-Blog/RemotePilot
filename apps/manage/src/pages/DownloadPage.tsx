@@ -126,38 +126,38 @@ export function DownloadPage() {
   const blocked = design === "custom" ? !template || !!filled?.errors.length : !technician && !customer;
   return (
     <>
-      <PageHeader title="Download page" sub={`Served at ${state.servers.map((x) => `${host(x)}/`).join(" and ")} — the current stable release for Windows and macOS; visitors see their own OS first.`}>
-        <Button onClick={render}>Preview</Button>
+      <PageHeader title="下载页" sub={`托管在 ${state.servers.map((x) => `${host(x)}/`).join(" 和 ")} — 提供最新稳定版 Windows 与 macOS 客户端下载。`}>
+        <Button onClick={render}>预览</Button>
         <Button variant="primary" disabled={!title.trim() || blocked} onClick={() => setReviewing(true)}>
-          Publish…
+          发布…
         </Button>
       </PageHeader>
       <div className="grid grid-cols-[340px_minmax(0,1fr)] items-start gap-6">
         <Card className="flex flex-col gap-4">
-          <Label text="Design" hint={design === "custom" ? "Your own HTML; Tether Manage fills in the links and release details. Standard stays available unchanged." : "The built-in page. Custom HTML uses your own file."}>
+          <Label text="页面样式" hint={design === "custom" ? "使用自定义 HTML 模板，管理台会自动填充下载链接与版本信息。" : "使用内置标准下载页；也可切换为自定义 HTML。"}>
             <Segmented<Design>
-              label="Design"
+              label="页面样式"
               value={design}
               onChange={(d) => {
                 setDesign(d);
                 clear();
               }}
               options={[
-                { value: "standard", label: "Standard (built-in)" },
-                { value: "custom", label: "Custom HTML" },
+                { value: "standard", label: "标准模板（内置）" },
+                { value: "custom", label: "自定义 HTML" },
               ]}
             />
           </Label>
-          <Label text="Title" hint={design === "custom" ? "{{tether.title}} in the template." : undefined}>
+          <Label text="页面标题" hint={design === "custom" ? "模板中的 {{tether.title}} 占位符。" : undefined}>
             <TextField value={title} onChange={(e) => setTitle(e.target.value)} />
           </Label>
-          <Label text="Introduction" hint={design === "custom" ? "{{tether.intro}} in the template (plain text)." : "Separate paragraphs with an empty line."}>
+          <Label text="页面简介" hint={design === "custom" ? "模板中的 {{tether.intro}} 占位符（纯文本）。" : "空行分隔段落。"}>
             <TextArea rows={design === "custom" ? 3 : 6} value={intro} onChange={(e) => setIntro(e.target.value)} />
           </Label>
           {design === "standard" ? (
             <>
               <div className="flex items-center justify-between">
-                <span className="text-caption">Technician app (installer / disk image)</span>
+                <span className="text-caption">主控端客户端（安装包）</span>
                 <Toggle label="Offer technician installer" checked={technician} onChange={setTechnician} />
               </div>
               <div className="flex items-center justify-between">

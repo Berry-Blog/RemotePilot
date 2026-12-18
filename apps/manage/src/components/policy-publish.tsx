@@ -30,10 +30,10 @@ export function PolicyBar() {
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-hairline bg-parchment/60 px-8 py-2.5 text-caption" role="status" aria-label="Policy state">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-hairline bg-parchment/60 px-8 py-2.5 text-caption" role="status" aria-label="策略状态">
       <span className="flex items-center gap-2">
         <StatusDot tone={invalid ? "danger" : dirty ? "warn" : "ok"} />
-        <span className="font-semibold">{invalid ? "Draft is not publishable" : dirty ? `Draft has ${changes.length} change${changes.length === 1 ? "" : "s"}` : "Draft matches the live policy"}</span>
+        <span className="font-semibold">{invalid ? "草稿存在错误，无法发布" : dirty ? `草稿有 ${changes.length} 项未发布更改` : "草稿与线上策略一致"}</span>
       </span>
       <span className="h-4 w-px bg-hairline" aria-hidden />
       <span className="flex items-center gap-2">
@@ -41,48 +41,48 @@ export function PolicyBar() {
         <span title={liveError ?? undefined}>
           {line.text}
           {/* A later check failed: the value shown is from the check before. */}
-          {live && liveError && <span className="text-danger"> (earlier check; checking again failed: {liveError})</span>}
+          {live && liveError && <span className="text-danger">（上一次检查结果；重新检查失败：{liveError}）</span>}
         </span>
       </span>
       {live?.unconfigured.map((h) => (
-        <button key={h} onClick={() => go("home")} title="The policy sends devices to this relay, but Tether Manage does not publish to it. Add it on Status and relays.">
-          <Badge tone="warn">{h} not in the relay list</Badge>
+        <button key={h} onClick={() => go("home")} title="策略将设备指向此中继，但当前管理台尚未向其发布。请在“状态与中继”中添加。">
+          <Badge tone="warn">{h} 不在中继列表中</Badge>
         </button>
       ))}
       <span className="ml-auto" />
       {behind && can("sign") && (
         <Button size="sm" variant="secondary" disabled={busy} onClick={sync}>
-          {busy ? "Updating…" : `Bring ${of - on} relay${of - on === 1 ? "" : "s"} up to date`}
+          {busy ? "正在同步…" : `同步 ${of - on} 个落后中继`}
         </Button>
       )}
-      <IconButton label="Check the live policy again" onClick={reloadLive} className="h-8 w-8">
+      <IconButton label="重新检查线上策略" onClick={reloadLive} className="h-8 w-8">
         <RefreshCw size={14} />
       </IconButton>
       <Button size="sm" variant="ghost" onClick={() => go("policy")}>
-        Review
+        审核草稿
       </Button>
       {can("sign") ? (
         <Button size="sm" variant="primary" disabled={!dirty || !!invalid} onClick={publish} title={invalid ?? undefined}>
-          Publish…
+          发布策略…
         </Button>
       ) : can("propose-policy") ? (
-        <Button size="sm" variant="primary" disabled={!dirty || !!invalid} onClick={() => setProposing(true)} title={invalid ?? "Stored for a key holder to sign and publish"}>
-          Propose…
+        <Button size="sm" variant="primary" disabled={!dirty || !!invalid} onClick={() => setProposing(true)} title={invalid ?? "提交给密钥持有人签名并发布"}>
+          提交提案…
         </Button>
       ) : (
-        <span className="text-muted" title="Your Tether Manage role reads the policy. A policy editor proposes changes; a key holder publishes them.">
-          Read only
+        <span className="text-muted" title="您的管理台角色为只读。策略编辑者可提交提案，密钥持有人可签名发布。">
+          只读模式
         </span>
       )}
       {proposing && <ProposeSheet kind="policy" doc={draft} changes={changes.map((c) => c.text)} onClose={() => setProposing(false)} />}
       {synced && (
         <Modal
           onClose={() => setSynced(null)}
-          title={<h2 className="text-headline font-semibold">Relays brought up to date</h2>}
+          title={<h2 className="text-headline font-semibold">中继已同步到最新</h2>}
           footer={
             <div className="flex justify-end">
               <Button variant="primary" onClick={() => setSynced(null)}>
-                Done
+                完成
               </Button>
             </div>
           }
@@ -117,8 +117,8 @@ export function PolicyPublish({ onClose }: { onClose: () => void }) {
 
   return (
     <PublishSheet
-      title="Publish policy"
-      action="Publish"
+      title="发布策略"
+      action="立即发布"
       blocked={mustTick && !ticked}
       run={run}
       onClose={onClose}
@@ -127,10 +127,10 @@ export function PolicyPublish({ onClose }: { onClose: () => void }) {
         missing.length > 0 && (
           <div className="rounded-xl border border-warn/60 p-3 text-caption">
             <p className="font-semibold text-warn">
-              {missing.length === 1 ? `${missing[0]} is a relay of this policy but not in Tether Manage's relay list.` : `${missing.join(", ")} are relays of this policy but not in Tether Manage's relay list.`}
+              {missing.join(", ")} 在当前策略中被引用，但尚未加入管理台的中继列表。
             </p>
             <p className="mt-1 text-muted">
-              This publishes only to {state.servers.map(host).join(", ")}. Devices that use the other relay keep the old policy. Add it first.
+              本次仅发布到 {state.servers.map(host).join(", ")}。使用其他中继的设备将继续保持旧策略，请先添加对应中继。
             </p>
             <Button
               size="sm"
@@ -140,20 +140,20 @@ export function PolicyPublish({ onClose }: { onClose: () => void }) {
                 go("home");
               }}
             >
-              Open Status and relays
+              前往“状态与中继”
             </Button>
           </div>
         )
       }
     >
       <p className="mb-2 text-caption text-muted">
-        {changes.length} change{changes.length === 1 ? "" : "s"} compared with the live policy{live?.serial != null ? ` (serial ${live.serial})` : ""}:
+        与线上策略{live?.serial != null ? `（序号 ${live.serial}）` : ""}相比共有 {changes.length} 项更改：
       </p>
       <ChangeList changes={changes} />
       {mustTick && (
         <label className="mt-3 flex items-start gap-2 text-caption font-semibold text-warn">
           <input type="checkbox" className="mt-0.5" checked={ticked} onChange={(e) => setTicked(e.target.checked)} />
-          I checked the relay servers above: the devices of this policy connect through them.
+          我已核对上述中继服务器地址，确认此策略下的设备均通过它们连接。
         </label>
       )}
     </PublishSheet>

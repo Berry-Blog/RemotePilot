@@ -41,7 +41,7 @@ const fileName = (kind: Kind, platform: Platform, v: string) =>
       ? `Tether_${v}_universal.app.tar.gz`
       : `TetherQS-${v}-universal.zip`;
 
-const APP: Record<Kind, string> = { technician: "Technician app", customer: "Customer module" };
+const APP: Record<Kind, string> = { technician: "主控端客户端", customer: "受控端模块" };
 const OS: Record<Platform, string> = { "windows-x86_64": "Windows", "darwin-universal": "macOS" };
 /** Table cell content: the app, with platform (and channel) below it. */
 const ReleaseCell = ({ kind, platform, channel }: { kind: string; platform: string; channel?: string }) => (
@@ -720,7 +720,7 @@ export function Releases() {
   if (!can("sign"))
     return (
       <>
-        <PageHeader title="Releases" sub="What each relay publishes. Signing and publishing new installers needs a key holder's keys." />
+        <PageHeader title="版本发布" sub="查看各中继当前发布的版本。签名与发布新安装包需要密钥持有人权限。" />
         <ReleaseProposals />
         <Overview key={round} />
         <Rollouts key={`r${round}`} />
@@ -729,13 +729,13 @@ export function Releases() {
 
   return (
     <>
-      <PageHeader title="Releases" sub="What each relay publishes, and signing new installers with the update key." />
+      <PageHeader title="版本发布" sub="查看各中继发布的版本，并使用更新签名密钥签发新安装包。" />
       <ReleaseProposals review={reviewProposal} />
       <LatestBuilds onDone={() => setRound((r) => r + 1)} />
       <Overview key={round} />
       <Rollouts key={`r${round}`} />
 
-      <h2 className="mb-3 text-headline font-semibold">Sign and publish a new release</h2>
+      <h2 className="mb-3 text-headline font-semibold">签名并发布新版本</h2>
       {fromProposal && (
         <p className="mb-3 text-caption" role="status">
           <Badge tone="ink">Reviewing</Badge> the release proposal of {fromProposal.author.name}
@@ -757,17 +757,17 @@ export function Releases() {
             }
           >
             <div className="flex gap-2">
-              <TextField readOnly aria-label="File" value={file} placeholder="No file chosen" />
-              <Button onClick={pick}>Choose…</Button>
+              <TextField readOnly aria-label="安装包文件" value={file} placeholder="尚未选择文件" />
+              <Button onClick={pick}>选择文件…</Button>
             </div>
           </Label>
-          <Label text="App">
-            <Segmented<Kind> label="App" value={kind} onChange={setKind} options={[{ value: "technician", label: "Technician app" }, { value: "customer", label: "Customer module" }]} />
+          <Label text="应用类型">
+            <Segmented<Kind> label="应用类型" value={kind} onChange={setKind} options={[{ value: "technician", label: "主控端客户端" }, { value: "customer", label: "受控端模块" }]} />
           </Label>
-          <Label text="Platform">
-            <Segmented<Platform> label="Platform" value={platform} onChange={setPlatform} options={[{ value: "windows-x86_64", label: "Windows" }, { value: "darwin-universal", label: "macOS" }]} />
+          <Label text="目标平台">
+            <Segmented<Platform> label="目标平台" value={platform} onChange={setPlatform} options={[{ value: "windows-x86_64", label: "Windows" }, { value: "darwin-universal", label: "macOS" }]} />
           </Label>
-          <Label text="Version">
+          <Label text="版本号">
             <TextField value={version} onChange={(e) => setVersion(e.target.value)} placeholder="0.3.1" />
           </Label>
           <Label text="Channel" hint="Devices follow the policy setting update.channel.">
@@ -891,7 +891,7 @@ export function Releases() {
       <div className="mb-3">
         <ErrorText error={listError} />
       </div>
-      <Table head={["", "Release", "Version", "Files", "Size", "Modified", ""]} empty={list && !list.length ? "No releases yet." : false}>
+      <Table head={["", "发布包", "版本号", "文件数", "大小", "修改时间", ""]} empty={list && !list.length ? "暂无已发布版本。" : false}>
         {groupReleases(list ?? []).map((g) => {
           const [kind, platform] = g.dir.split("/") as [Kind, Platform];
           const isOpen = openGroups.has(g.key);

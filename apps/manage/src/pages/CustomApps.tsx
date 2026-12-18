@@ -245,8 +245,8 @@ export function CustomApps() {
 
   return (
     <>
-      <PageHeader title="Custom apps" sub="Branded TetherQS downloads for one customer each: name, logo, colour and settings, behind a private link that expires.">
-        <IconButton label="Refresh" onClick={load}>
+      <PageHeader title="定制客户端" sub="为指定客户生成带专属名称、Logo、主题色和预设策略的受控端下载链接（可设置有效期）。">
+        <IconButton label="刷新" onClick={load}>
           <RefreshCw size={16} />
         </IconButton>
         <Button
@@ -257,13 +257,13 @@ export function CustomApps() {
             setStep("edit");
           }}
         >
-          <Plus size={16} /> New custom app
+          <Plus size={16} /> 新建定制客户端
         </Button>
       </PageHeader>
       <Card className="mb-6 flex items-start gap-3 py-4">
         <Link2 size={18} className="mt-0.5 shrink-0 text-accent" />
         <p className="text-caption text-muted">
-          <span className="font-semibold text-ink">The link is private.</span> Anyone who has it can download this app until it expires, so send it only to the customer it is for. It is 256-bit random, not listed anywhere and cannot be guessed; an unknown, expired or revoked link answers the same "not found". Revoke it or issue a new link at any time. The one link serves Windows and macOS: a Mac browser gets the zipped TetherQS.app, everything else the .exe; add <code>/mac</code> or <code>/windows</code> to the link to choose.
+          <span className="font-semibold text-ink">下载链接为私密链接。</span>任何持有链接的人在过期前均可下载，请仅发送给目标客户。链接包含 256 位随机令牌，无法被猜测，且随时可撤销或重新签发。同一链接自动适配 Windows 与 macOS。
         </p>
       </Card>
       <ErrorText error={error} />

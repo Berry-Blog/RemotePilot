@@ -23,10 +23,10 @@ function Preview({ draft, profile, devices }: { draft: Bundle; profile: string; 
   }, [draft, profile, device]);
   return (
     <Card className="sticky top-0">
-      <h2 className="text-headline font-semibold">Effective draft</h2>
-      <p className="mb-3 mt-1 text-caption text-muted">What a {profile} device gets once this draft is published.</p>
-      <Select value={device} onChange={(e) => setDevice(e.target.value)} aria-label="Device for preview">
-        <option value="">Any device without a group</option>
+      <h2 className="text-headline font-semibold">草稿生效预览</h2>
+      <p className="mb-3 mt-1 text-caption text-muted">发布此草稿后，{profile === "technician" ? "主控端" : "受控端"}设备将获得的最终配置。</p>
+      <Select value={device} onChange={(e) => setDevice(e.target.value)} aria-label="选择预览设备">
+        <option value="">任意未分组设备</option>
         {own.map((d) => (
           <option key={d.uuid} value={d.uuid}>
             {d.id || d.uuid} {draft.assignments[d.uuid] ? `· ${draft.assignments[d.uuid]}` : ""}
@@ -80,52 +80,52 @@ function LiveView({ features, lang }: { features: Feature[]; lang: Lang }) {
       <section>
         <div className="mb-3 flex items-end justify-between">
           <div>
-            <h2 className="text-headline font-semibold">{live.serial != null ? `Serial ${live.serial} · live on ${on} of ${of} relays` : unchecked(live) ? "Could not check: no relay answered with a policy" : "Nothing published yet"}</h2>
-            <p className="mt-1 text-caption text-muted">Read from each relay's public GET /api/policy and verified with this app's admin key{live.issued_at ? ` · issued ${when(live.issued_at)}` : ""}.</p>
+            <h2 className="text-headline font-semibold">{live.serial != null ? `序号 ${live.serial} · 已在 ${on}/${of} 个中继生效` : unchecked(live) ? "无法检查：没有中继返回策略" : "尚未发布任何策略"}</h2>
+            <p className="mt-1 text-caption text-muted">从各中继的 GET /api/policy 拉取并使用管理员公钥验签{live.issued_at ? ` · 发布时间 ${when(live.issued_at)}` : ""}。</p>
           </div>
           <Button size="sm" onClick={reloadLive}>
-            Check again
+            重新检查
           </Button>
         </div>
-        <Table head={["Relay", "Reachable", "Serves serial", "Issued", "Signature"]}>
+        <Table head={["中继服务器", "可达状态", "当前序号", "发布时间", "签名校验"]}>
           {live.relays.map((r) => (
             <tr key={r.server}>
               <td className="font-semibold">{host(r.server)}</td>
               <td>
                 <span className="flex items-center gap-2" title={r.error ?? undefined}>
                   <StatusDot tone={r.reachable ? "ok" : "danger"} />
-                  {r.reachable ? "Yes" : "No"}
+                  {r.reachable ? "正常" : "不可达"}
                 </span>
               </td>
               <td>
                 {r.serial ?? "–"}{" "}
-                {r.serial != null && r.serial === live.serial && r.verified ? <Badge tone="ok">Live</Badge> : live.serial != null && <Badge tone="warn">Behind</Badge>}
+                {r.serial != null && r.serial === live.serial && r.verified ? <Badge tone="ok">最新</Badge> : live.serial != null && <Badge tone="warn">落后</Badge>}
               </td>
               <td>{when(r.issued_at)}</td>
-              <td className="max-w-[320px]">{r.verified ? <Badge tone="ok">Verified</Badge> : <span className="text-caption text-warn">{r.note ?? "–"}</span>}</td>
+              <td className="max-w-[320px]">{r.verified ? <Badge tone="ok">已验证</Badge> : <span className="text-caption text-warn">{r.note ?? "–"}</span>}</td>
             </tr>
           ))}
         </Table>
       </section>
 
       <section>
-        <h2 className="mb-1 text-headline font-semibold">Draft compared with live</h2>
-        <p className="mb-3 text-caption text-muted">What Publish would change.</p>
-        <ChangeList changes={changes} empty="The draft is the live policy." />
+        <h2 className="mb-1 text-headline font-semibold">草稿与线上策略对比</h2>
+        <p className="mb-3 text-caption text-muted">点击发布后将生效的变更内容。</p>
+        <ChangeList changes={changes} empty="当前草稿与线上策略完全一致。" />
       </section>
 
       <section>
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-headline font-semibold">Effective live values</h2>
-            <p className="mt-1 text-caption text-muted">What a device without a group gets now (groups and machine policy can override).</p>
+            <h2 className="text-headline font-semibold">当前线上生效配置</h2>
+            <p className="mt-1 text-caption text-muted">未分组设备当前生效的策略值（分组与单机策略可覆盖）。</p>
           </div>
           <div className="flex gap-2">
-            <Segmented label="Profile" value={profile} onChange={setProfile} options={PROFILES.map((p) => ({ value: p, label: p === "technician" ? "Technician" : "Customer" }))} />
-            <Segmented<"all" | "diff"> label="Rows" value={onlyDiff} onChange={setOnlyDiff} options={[{ value: "all", label: "All" }, { value: "diff", label: "Differs from draft" }]} />
+            <Segmented label="角色" value={profile} onChange={setProfile} options={PROFILES.map((p) => ({ value: p, label: p === "technician" ? "主控端" : "受控端" }))} />
+            <Segmented<"all" | "diff"> label="筛选" value={onlyDiff} onChange={setOnlyDiff} options={[{ value: "all", label: "全部" }, { value: "diff", label: "仅看差异" }]} />
           </div>
         </div>
-        <Table head={["Feature", "Live value", "Source", "Draft"]} empty={rows.length ? false : "Draft and live agree for this profile."}>
+        <Table head={["策略项", "线上值", "来源", "草稿值"]} empty={rows.length ? false : "该角色下草稿与线上策略一致。"}>
           {rows.map((r) => {
             const d = draftEff?.values[r.id];
             return (
@@ -268,8 +268,8 @@ export function Policy() {
 
   return (
     <>
-      <PageHeader title="Policy" sub={can("sign") ? "Edit the draft, compare it with what is live, publish from the bar above." : can("propose-policy") ? "Edit the draft, compare it with what is live, propose it from the bar above: a key holder signs and publishes it." : "The live policy and its history. Changes made here are not published or proposed."}>
-        <Segmented<Lang> label="Label language" value={lang} onChange={setLang} options={[{ value: "en", label: "EN" }, { value: "de", label: "DE" }]} />
+      <PageHeader title="策略配置" sub={can("sign") ? "编辑策略草稿，与线上版本对比，并在顶部栏点击“发布策略”推送到中继。" : can("propose-policy") ? "编辑策略草稿并在顶部栏提交提案，由密钥持有人签名发布。" : "查看当前线上策略及历史版本（当前为只读模式）。"}>
+        <Segmented<Lang> label="规则描述语言" value={lang} onChange={setLang} options={[{ value: "en", label: "EN" }, { value: "de", label: "DE" }]} />
       </PageHeader>
       <Proposals
         kind="policy"
@@ -301,21 +301,21 @@ export function Policy() {
       )}
       <div className="mb-6 flex items-center gap-4">
         <Segmented<Tab>
-          label="View"
+          label="视图"
           value={tab}
           onChange={setTab}
           options={[
-            { value: "editor", label: "Draft editor", count: changes.length || undefined },
-            { value: "live", label: live?.serial != null ? `Live policy · serial ${live.serial}` : "Live policy" },
-            { value: "history", label: "History" },
+            { value: "editor", label: "草稿编辑器", count: changes.length || undefined },
+            { value: "live", label: live?.serial != null ? `线上策略 · 序号 ${live.serial}` : "线上策略" },
+            { value: "history", label: "历史版本" },
           ]}
         />
         {invalid ? (
-          <ErrorText error={`Not publishable: ${invalid}`} />
+          <ErrorText error={`无法发布：${invalid}`} />
         ) : (
           <p className="flex items-center gap-2 text-caption text-muted">
             <StatusDot tone={dirty ? "warn" : "ok"} />
-            {dirty ? "Valid draft with unpublished changes" : "Draft matches the live policy"}
+            {dirty ? "草稿有效，存在未发布更改" : "草稿与线上策略一致"}
           </p>
         )}
       </div>
@@ -324,12 +324,12 @@ export function Policy() {
       {tab === "history" && <History />}
       {tab === "editor" && (
         <>
-          <div className="mb-4 flex flex-wrap items-center gap-2" role="tablist" aria-label="Layer">
-            {PROFILES.map((p) => scopeBtn({ kind: "profile", name: p }, p === "technician" ? "Technician profile" : "Customer profile", `${Object.keys(draft.profiles[p] ?? {}).length} set`))}
+          <div className="mb-4 flex flex-wrap items-center gap-2" role="tablist" aria-label="策略层级">
+            {PROFILES.map((p) => scopeBtn({ kind: "profile", name: p }, p === "technician" ? "主控端配置" : "受控端配置", `已设 ${Object.keys(draft.profiles[p] ?? {}).length} 项`))}
             <span className="mx-1 h-5 w-px bg-hairline" />
-            {Object.entries(draft.groups).map(([name, g]) => scopeBtn({ kind: "group", name }, name, `${g.profile} · ${Object.values(draft.assignments).filter((x) => x === name).length} devices`))}
+            {Object.entries(draft.groups).map(([name, g]) => scopeBtn({ kind: "group", name }, name, `${g.profile === "technician" ? "主控端" : "受控端"} · ${Object.values(draft.assignments).filter((x) => x === name).length} 台设备`))}
             <Button size="sm" variant="ghost" onClick={() => setNewGroup({ name: "", profile: "technician" })}>
-              <Plus size={14} /> New group
+              <Plus size={14} /> 新建分组
             </Button>
           </div>
 
@@ -337,22 +337,22 @@ export function Policy() {
             <Card className="py-3">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
                 <div>
-                  <h2 className="text-headline font-semibold">{scope.kind === "profile" ? `${profile === "technician" ? "Technician" : "Customer"} profile` : `Group ${scope.name}`}</h2>
-                  <p className="text-caption text-muted">{scope.kind === "group" ? `Overrides for assigned ${profile} devices. Assign devices on the Devices page.` : `Applies to every ${profile} device.`}</p>
+                  <h2 className="text-headline font-semibold">{scope.kind === "profile" ? `${profile === "technician" ? "主控端" : "受控端"}默认策略` : `分组：${scope.name}`}</h2>
+                  <p className="text-caption text-muted">{scope.kind === "group" ? `针对已分配到此分组的${profile === "technician" ? "主控端" : "受控端"}设备生效，可在“设备管理”页分配设备。` : `对所有${profile === "technician" ? "主控端" : "受控端"}设备默认生效。`}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <Segmented
-                    label="Show features"
+                    label="显示项"
                     value={only}
                     onChange={setOnly}
                     options={[
-                      { value: "all", label: "All" },
-                      { value: "set", label: "Changed only", count: setCount },
-                      { value: "unpublished", label: "Not published", count: unpublishedCount },
+                      { value: "all", label: "全部" },
+                      { value: "set", label: "仅已配置", count: setCount },
+                      { value: "unpublished", label: "未发布更改", count: unpublishedCount },
                     ]}
                   />
                   {scope.kind === "group" && (
-                    <IconButton label="Delete group" onClick={() => removeGroup(scope.name)}>
+                    <IconButton label="删除分组" onClick={() => removeGroup(scope.name)}>
                       <Trash2 size={16} />
                     </IconButton>
                   )}
@@ -394,7 +394,7 @@ export function Policy() {
 
       {newGroup && (
         <Modal onClose={() => setNewGroup(null)}>
-          <h2 className="text-headline font-semibold">New group</h2>
+          <h2 className="text-headline font-semibold">新建分组</h2>
           <form
             className="mt-4 flex flex-col gap-4"
             onSubmit={(e) => {
@@ -406,22 +406,22 @@ export function Policy() {
               setNewGroup(null);
             }}
           >
-            <Label text="Name" hint={draft.groups[newGroup.name.trim()] ? "A group with this name exists." : "1–64 characters."}>
+            <Label text="分组名称" hint={draft.groups[newGroup.name.trim()] ? "已存在同名分组。" : "1–64 个字符。"}>
               <TextField data-autofocus maxLength={64} value={newGroup.name} onChange={(e) => setNewGroup({ ...newGroup, name: e.target.value })} />
             </Label>
-            <Label text="Profile">
+            <Label text="适用角色">
               <Select value={newGroup.profile} onChange={(e) => setNewGroup({ ...newGroup, profile: e.target.value })}>
                 {PROFILES.map((p) => (
-                  <option key={p}>{p}</option>
+                  <option key={p} value={p}>{p === "technician" ? "主控端 (technician)" : "受控端 (customer)"}</option>
                 ))}
               </Select>
             </Label>
             <div className="flex justify-end gap-2">
               <Button type="button" onClick={() => setNewGroup(null)}>
-                Cancel
+                取消
               </Button>
               <Button variant="primary" disabled={!newGroup.name.trim() || !!draft.groups[newGroup.name.trim()]}>
-                Create
+                创建
               </Button>
             </div>
           </form>

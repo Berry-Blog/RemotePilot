@@ -12,7 +12,7 @@
   "app": {
     "withGlobalTauri": false,
     "windows": [
-      { "title": "Tether Manage", "width": 1180, "height": 800, "minWidth": 900, "minHeight": 600 }
+      { "title": "RemotePilot 管理台", "width": 1180, "height": 800, "minWidth": 900, "minHeight": 600 }
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; font-src 'self' data:; frame-src 'self' data:"

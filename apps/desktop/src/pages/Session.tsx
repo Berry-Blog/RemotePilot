@@ -1043,6 +1043,7 @@ type KbdSettings = { dir: "pc-mac" | "mac-pc" | ""; shortcuts: boolean; system_k
 
 /** Keyboard: PC/Mac shortcut mapping, system keys (hook) and Alt+Tab. See docs/keyboard.md. */
 function KeyboardMenu({ kbd, mac, onChange, onForceQuit }: { kbd: KbdSettings; mac: boolean; onChange: (v: Partial<Record<"shortcuts" | "systemKeys" | "altTabRemote", boolean>>) => void; onForceQuit: () => void }) {
+  const { t } = useLang();
   const [open, setOpen] = useState(false);
   const item = (label: string, hint: string, on: boolean | null, run: () => void) => (
     <button
@@ -1064,16 +1065,16 @@ function KeyboardMenu({ kbd, mac, onChange, onForceQuit }: { kbd: KbdSettings; m
   );
   return (
     <div className="no-drag relative">
-      <TB label="Keyboard" active={open} expanded={open} onClick={() => setOpen(!open)}>
+      <TB label={t("键盘设置", "Keyboard")} active={open} expanded={open} onClick={() => setOpen(!open)}>
         <Keyboard size={17} />
       </TB>
       {open && (
         <div role="menu" className="animate-fade absolute right-0 top-11 z-30 max-h-[calc(100vh-7rem)] w-80 overflow-y-auto rounded-xl border border-white/10 bg-tile p-1 shadow-float" onMouseLeave={() => setOpen(false)}>
-          {kbd.dir === "pc-mac" && item("Windows shortcuts on the Mac", "Ctrl works as ⌘ (Ctrl+C, Ctrl+V…), the Win key as Control, Home/End, Ctrl+arrows like on Windows. Off: keys as on a Mac keyboard (e.g. for a terminal).", kbd.shortcuts, () => onChange({ shortcuts: !kbd.shortcuts }))}
-          {kbd.dir === "mac-pc" && item("Mac shortcuts on the PC", "⌘ works as Ctrl (⌘C, ⌘V…), Control as the Windows key, ⌘/⌥+arrows like on a Mac.", kbd.shortcuts, () => onChange({ shortcuts: !kbd.shortcuts }))}
-          {kbd.hook && item("Send system keys", "Win, Win+R, Alt+Space, Alt+Esc, Ctrl+Esc, Print go to the remote computer while this window is active. Ctrl+Alt+Home gives them back to this PC until you click into the picture.", kbd.system_keys, () => onChange({ systemKeys: !kbd.system_keys }))}
-          {kbd.hook && kbd.system_keys && item("Send Alt+Tab", "Off: Alt+Tab switches windows on this PC.", kbd.alt_tab_remote, () => onChange({ altTabRemote: !kbd.alt_tab_remote }))}
-          {mac && item("Send ⌘⌥Esc", "Force Quit Applications on the Mac (instead of Ctrl+Alt+Del)", null, onForceQuit)}
+          {kbd.dir === "pc-mac" && item(t("在 Mac 上使用 Windows 快捷键", "Windows shortcuts on the Mac"), t("Ctrl 映射为 ⌘（如 Ctrl+C/V），Win 键映射为 Control。", "Ctrl works as ⌘ (Ctrl+C, Ctrl+V…), the Win key as Control, Home/End, Ctrl+arrows like on Windows."), kbd.shortcuts, () => onChange({ shortcuts: !kbd.shortcuts }))}
+          {kbd.dir === "mac-pc" && item(t("在 PC 上使用 Mac 快捷键", "Mac shortcuts on the PC"), t("⌘ 映射为 Ctrl（如 ⌘C/⌘V），Control 映射为 Win 键。", "⌘ works as Ctrl (⌘C, ⌘V…), Control as the Windows key, ⌘/⌥+arrows like on a Mac."), kbd.shortcuts, () => onChange({ shortcuts: !kbd.shortcuts }))}
+          {kbd.hook && item(t("转发系统组合键", "Send system keys"), t("窗口激活时将 Win、Win+R、Alt+Space 等发送至远端；按 Ctrl+Alt+Home 可切回本机。", "Win, Win+R, Alt+Space, Alt+Esc, Ctrl+Esc, Print go to the remote computer while this window is active."), kbd.system_keys, () => onChange({ systemKeys: !kbd.system_keys }))}
+          {kbd.hook && kbd.system_keys && item(t("转发 Alt+Tab", "Send Alt+Tab"), t("关闭时 Alt+Tab 仅切换本机窗口。", "Off: Alt+Tab switches windows on this PC."), kbd.alt_tab_remote, () => onChange({ altTabRemote: !kbd.alt_tab_remote }))}
+          {mac && item(t("发送 ⌘⌥Esc", "Send ⌘⌥Esc"), t("在 Mac 上打开强制退出应用窗口", "Force Quit Applications on the Mac (instead of Ctrl+Alt+Del)"), null, onForceQuit)}
         </div>
       )}
     </div>
@@ -1082,6 +1083,7 @@ function KeyboardMenu({ kbd, mac, onChange, onForceQuit }: { kbd: KbdSettings; m
 
 /** Ctrl+Alt+Del, lock and restart: disruptive, so grouped, explained and (lock, restart) confirmed. */
 function ActionsMenu({ windows, service, adminOn, onCad, onElevate, onAsk, agent, onAgent }: { windows: boolean; service: boolean; adminOn: boolean | null; onCad: () => void; onElevate: () => void; onAsk: (a: "lock" | "restart") => void; agent: { disabled: boolean; hint: string }; onAgent: () => void }) {
+  const { t } = useLang();
   const [open, setOpen] = useState(false);
   const item = (label: string, hint: string, run: () => void, disabled = false) => (
     <button
@@ -1099,15 +1101,15 @@ function ActionsMenu({ windows, service, adminOn, onCad, onElevate, onAsk, agent
   );
   return (
     <div className="no-drag relative">
-      <TB label="Remote actions" active={open} expanded={open} onClick={() => setOpen(!open)}>
+      <TB label={t("远程操作", "Remote actions")} active={open} expanded={open} onClick={() => setOpen(!open)}>
         <MonitorCog size={17} />
       </TB>
       {open && (
         <div role="menu" className="animate-fade absolute right-0 top-11 z-30 w-72 overflow-hidden rounded-xl border border-white/10 bg-tile p-1 shadow-float" onMouseLeave={() => setOpen(false)}>
           {windows &&
             item(
-              "Send Ctrl+Alt+Del",
-              service ? "Opens the Windows security screen" : "Needs RemotePilot installed on the remote PC. Quick support cannot send it.",
+              t("发送 Ctrl+Alt+Del", "Send Ctrl+Alt+Del"),
+              service ? t("打开 Windows 安全选项界面", "Opens the Windows security screen") : t("需要远程电脑已安装 RemotePilot 系统服务。", "Needs RemotePilot installed on the remote PC. Quick support cannot send it."),
               onCad,
               !service,
             )}
@@ -1116,13 +1118,13 @@ function ActionsMenu({ windows, service, adminOn, onCad, onElevate, onAsk, agent
             !service &&
             adminOn !== null &&
             item(
-              "Request admin access",
-              adminOn ? "Admin access is on" : "The person at the remote computer confirms one Windows prompt (UAC). Then admin windows work.",
+              t("请求管理员权限", "Request admin access"),
+              adminOn ? t("已开启管理员权限", "Admin access is on") : t("对方确认一次 UAC 弹窗后即可控制管理员窗口。", "The person at the remote computer confirms one Windows prompt (UAC). Then admin windows work."),
               onElevate,
               adminOn,
             )}
-          {item("Lock screen…", service ? "Locks the remote computer" : "You will not be able to sign back in", () => onAsk("lock"))}
-          {item("Restart…", "Ends the session", () => onAsk("restart"))}
+          {item(t("锁定远程屏幕…", "Lock screen…"), service ? t("锁定远程计算机", "Locks the remote computer") : t("锁屏后将无法远程重新解锁", "You will not be able to sign back in"), () => onAsk("lock"))}
+          {item(t("重启远程电脑…", "Restart…"), t("将断开当前会话", "Ends the session"), () => onAsk("restart"))}
           {item(AGENT_MENU, agent.hint, onAgent, agent.disabled)}
         </div>
       )}
@@ -1131,27 +1133,28 @@ function ActionsMenu({ windows, service, adminOn, onCad, onElevate, onAsk, agent
 }
 
 function ConfirmAction({ what, windows, service, onCancel, onConfirm }: { what: "lock" | "restart"; windows: boolean; service: boolean; onCancel: () => void; onConfirm: () => void }) {
+  const { t } = useLang();
   const lock = what === "lock";
-  const title = lock ? "Lock the remote screen?" : "Restart the remote device?";
+  const title = lock ? t("确认锁定远程屏幕？", "Lock the remote screen?") : t("确认重启远程电脑？", "Restart the remote device?");
   const text = lock
     ? service
-      ? "The remote computer locks. Its user signs back in; you see the lock screen and can type the password if you know it."
+      ? t("远程电脑将立即锁屏，您可在锁屏界面输入密码重新登录。", "The remote computer locks. Its user signs back in; you see the lock screen and can type the password if you know it.")
       : windows
-        ? "RemotePilot is not installed as a service on the remote PC: you will not see the lock screen and cannot sign back in. Only the person at the computer can unlock it."
-        : "You may not be able to see the lock screen or sign back in remotely. The person at the computer may have to unlock it."
+        ? t("远程电脑未安装 RemotePilot 系统服务：锁屏后您将看不到登录界面，需对方本人在电脑前解锁。", "RemotePilot is not installed as a service on the remote PC: you will not see the lock screen and cannot sign back in. Only the person at the computer can unlock it.")
+        : t("锁屏后可能无法远程查看登录界面，需对方在电脑前解锁。", "You may not be able to see the lock screen or sign back in remotely. The person at the computer may have to unlock it.")
     : service
-      ? "The session ends. RemotePilot starts again with the computer; reconnect once it is back."
-      : "The session ends. Quick support does not start again by itself: the person at the computer has to start it and tell you the new password.";
+      ? t("当前会话将断开，RemotePilot 会随系统重启自动上线，稍后重连即可。", "The session ends. RemotePilot starts again with the computer; reconnect once it is back.")
+      : t("当前会话将断开，便携端重启后不会自启，需对方重新打开。", "The session ends. Quick support does not start again by itself: the person at the computer has to start it and tell you the new password.");
   return (
     <div role="dialog" aria-label={title} className="animate-rise absolute left-1/2 top-16 z-30 w-[360px] -translate-x-1/2 rounded-2xl border border-white/10 glass p-4 text-center shadow-float">
       <div className="text-callout font-semibold">{title}</div>
       <div className={`mt-1 text-caption ${service ? "text-white/60" : "text-warn"}`}>{text}</div>
       <div className="mt-4 flex justify-center gap-2">
         <Button variant="ghost" size="sm" className="!text-white/70 hover:!bg-white/10" autoFocus onClick={onCancel}>
-          Cancel
+          {t("取消", "Cancel")}
         </Button>
         <Button variant="primary" size="sm" onClick={onConfirm}>
-          {lock ? (service ? "Lock" : "Lock anyway") : service ? "Restart" : "Restart anyway"}
+          {lock ? (service ? t("立即锁屏", "Lock") : t("仍要锁屏", "Lock anyway")) : service ? t("立即重启", "Restart") : t("仍要重启", "Restart anyway")}
         </Button>
       </div>
     </div>
@@ -1159,12 +1162,18 @@ function ConfirmAction({ what, windows, service, onCancel, onConfirm }: { what: 
 }
 
 function QualityMenu({ value, onChange, sharpen, onSharpen }: { value: string; onChange: (v: string) => void; sharpen: SharpenMode; onSharpen: (m: SharpenMode) => void }) {
+  const { t } = useLang();
   const [open, setOpen] = useState(false);
-  const cur = QUALITY.find((q) => q.value === value) ?? QUALITY[1];
+  const qLabels: Record<string, { label: string; hint: string }> = {
+    best: { label: t("超清文字", "Sharp text"), hint: t("最高画质，适合办公阅读", "Best image quality") },
+    balanced: { label: t("均衡模式", "Balanced"), hint: t("兼顾清晰度与流畅度", "Quality and speed") },
+    low: { label: t("流畅优先", "Fast"), hint: t("更低带宽与更低延迟", "Lower bandwidth") },
+  };
+  const cur = qLabels[value] ?? qLabels.balanced;
   return (
     <div className="no-drag relative">
       <button
-        title="Image quality"
+        title={t("画面质量", "Image quality")}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         className="flex h-9 items-center gap-1.5 rounded-full px-3 text-caption text-white/75 transition hover:bg-white/10 hover:text-white"
@@ -1175,7 +1184,9 @@ function QualityMenu({ value, onChange, sharpen, onSharpen }: { value: string; o
       </button>
       {open && (
         <div className="animate-fade absolute left-0 top-11 w-56 overflow-hidden rounded-xl border border-white/10 bg-tile p-1 shadow-float" onMouseLeave={() => setOpen(false)}>
-          {QUALITY.map((q) => (
+          {QUALITY.map((q) => {
+            const ql = qLabels[q.value] ?? q;
+            return (
             <button
               key={q.value}
               onClick={() => {
@@ -1184,12 +1195,13 @@ function QualityMenu({ value, onChange, sharpen, onSharpen }: { value: string; o
               }}
               className={`flex w-full flex-col items-start rounded-lg px-3 py-2 text-left transition hover:bg-white/10 ${q.value === value ? "bg-white/10" : ""}`}
             >
-              <span className="text-caption font-normal">{q.label}</span>
-              <span className="text-footnote text-white/50">{q.hint}</span>
+              <span className="text-caption font-normal">{ql.label}</span>
+              <span className="text-footnote text-white/50">{ql.hint}</span>
             </button>
-          ))}
-          <div className="mx-3 mb-1 mt-2 border-t border-white/10 pt-2 text-footnote text-white/50">Sharpening</div>
-          <div className="flex gap-1 px-2 pb-1" role="radiogroup" aria-label="Sharpening">
+            );
+          })}
+          <div className="mx-3 mb-1 mt-2 border-t border-white/10 pt-2 text-footnote text-white/50">{t("画面锐化", "Sharpening")}</div>
+          <div className="flex gap-1 px-2 pb-1" role="radiogroup" aria-label={t("画面锐化", "Sharpening")}>
             {SHARPEN_MODES.map((m) => (
               <button
                 key={m}
@@ -1199,7 +1211,7 @@ function QualityMenu({ value, onChange, sharpen, onSharpen }: { value: string; o
                 onClick={() => onSharpen(m)}
                 className={`flex-1 rounded-lg px-2 py-1.5 text-caption transition hover:bg-white/10 ${m === sharpen ? "bg-white/10 text-white" : "text-white/70"}`}
               >
-                {SHARPEN[m].label}
+                {m === "off" ? t("关", "Off") : m === "auto" ? t("自动", "Auto") : t("强", "Strong")}
               </button>
             ))}
           </div>
@@ -1210,6 +1222,7 @@ function QualityMenu({ value, onChange, sharpen, onSharpen }: { value: string; o
 }
 
 function Overlay({ phase, name, peer, sessionKey: key, hostMissing, onLogin }: { phase: Phase; name: string; peer: string; sessionKey: string; hostMissing: string[]; onLogin: () => void }) {
+  const { t } = useLang();
   const [pw, setPw] = useState("");
   const [remember, setRemember] = useState(false);
   const close = closeWindow;
@@ -1234,7 +1247,7 @@ function Overlay({ phase, name, peer, sessionKey: key, hostMissing, onLogin }: {
                 {phase.text}
               </div>
               <Button variant="ghost" size="sm" className="!text-white/60 hover:!bg-white/10" onClick={close}>
-                Cancel
+                {t("取消", "Cancel")}
               </Button>
             </div>
           )}
@@ -1253,10 +1266,10 @@ function Overlay({ phase, name, peer, sessionKey: key, hostMissing, onLogin }: {
               }}
             >
               <label className="text-caption text-white/60" htmlFor="pw">
-                {phase.wrong ? <span className="text-danger">Wrong password, try again</span> : "Enter the one-time password shown on the remote device"}
+                {phase.wrong ? <span className="text-danger">{t("密码错误，请重试", "Wrong password, try again")}</span> : t("请输入对方设备上显示的临时或固定密码", "Enter the one-time password shown on the remote device")}
               </label>
               {phase.why && <p className="mt-1 text-footnote text-white/70">{phase.why}</p>}
-              <p className="mt-1 text-footnote text-white/45">Or ask the person there to click Accept: that lets you in without a password, and this window continues by itself.</p>
+              <p className="mt-1 text-footnote text-white/45">{t("也可请对方直接点击“接受”，无需密码即可进入，此窗口会自动继续。", "Or ask the person there to click Accept: that lets you in without a password, and this window continues by itself.")}</p>
               <input
                 id="pw"
                 type="password"
@@ -1267,14 +1280,14 @@ function Overlay({ phase, name, peer, sessionKey: key, hostMissing, onLogin }: {
               />
               <label className="mt-3 flex items-center gap-2 text-caption text-white/60">
                 <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="accent-[var(--accent)]" />
-                Remember password for this device
+                {t("记住此设备的密码", "Remember password for this device")}
               </label>
               <div className="mt-5 flex gap-2">
                 <Button type="button" variant="ghost" className="flex-1 !text-white/70 hover:!bg-white/10" onClick={close}>
-                  Cancel
+                  {t("取消", "Cancel")}
                 </Button>
                 <Button type="submit" variant="primary" className="flex-1" disabled={!pw}>
-                  Connect
+                  {t("连接", "Connect")}
                 </Button>
               </div>
             </form>
@@ -1286,11 +1299,11 @@ function Overlay({ phase, name, peer, sessionKey: key, hostMissing, onLogin }: {
               <div className="mt-1.5 text-caption leading-relaxed text-white/65">{phase.text}</div>
               <div className="mt-6 flex justify-center gap-2">
                 <Button variant="ghost" className="!text-white/70 hover:!bg-white/10" onClick={close}>
-                  Close
+                  {t("关闭", "Close")}
                 </Button>
                 {phase.retry !== false && (
                   <Button variant="primary" onClick={() => invoke("session_reconnect", { key, forceRelay: false })}>
-                    Try again
+                    {t("重试", "Try again")}
                   </Button>
                 )}
               </div>
@@ -1304,6 +1317,7 @@ function Overlay({ phase, name, peer, sessionKey: key, hostMissing, onLogin }: {
 
 /** Connected, no picture yet. A Mac without Screen Recording permission never sends one. */
 function FirstImage({ hostMissing }: { hostMissing: string[] }) {
+  const { lang, t } = useLang();
   const [late, setLate] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setLate(true), 8000);
@@ -1313,12 +1327,23 @@ function FirstImage({ hostMissing }: { hostMissing: string[] }) {
   return (
     <div className="mt-8 flex flex-col items-center gap-4">
       <Spinner />
-      <div className="text-caption text-white/70">{screen ? "The Mac does not share its screen yet" : "Waiting for the first image…"}</div>
+      <div className="text-caption text-white/70">{screen ? t("对方 Mac 尚未授权屏幕录制", "The Mac does not share its screen yet") : t("正在等待首帧画面…", "Waiting for the first image…")}</div>
       {(screen || late) && (
         <div role="status" className="max-w-[420px] rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-left text-footnote leading-relaxed text-white/70">
-          {screen ? "The Mac has not allowed RemotePilot to record its screen. " : "Still no picture. If the remote computer is a Mac, it probably has not allowed RemotePilot to record its screen. "}
-          Ask the person there to open <b className="font-semibold text-white/85">System Settings → Privacy &amp; Security → Screen &amp; System Audio Recording</b> and switch RemotePilot on
-          {hostMissing.includes("accessibility") ? <> (and RemotePilot under <b className="font-semibold text-white/85">Accessibility</b>, for mouse and keyboard)</> : null}. If it is already on, it belongs to an older version: the warning in the Mac app has a Fix button that clears it. Then quit and reopen the app there and connect again.
+          {lang === "zh-CN" ? (
+            <>
+              {screen ? "对方 Mac 尚未允许 RemotePilot 录制屏幕。" : "仍未收到画面。如果对方是 Mac，可能尚未允许 RemotePilot 录制屏幕。"}
+              请让对方打开 <b className="font-semibold text-white/85">系统设置 → 隐私与安全性 → 录屏与系统录音</b> 并开启 RemotePilot
+              {hostMissing.includes("accessibility") ? <>（同时在 <b className="font-semibold text-white/85">辅助功能</b> 中开启 RemotePilot 以允许键鼠控制）</> : null}
+              ，然后退出并重新打开应用再次连接。
+            </>
+          ) : (
+            <>
+              {screen ? "The Mac has not allowed RemotePilot to record its screen. " : "Still no picture. If the remote computer is a Mac, it probably has not allowed RemotePilot to record its screen. "}
+              Ask the person there to open <b className="font-semibold text-white/85">System Settings → Privacy &amp; Security → Screen &amp; System Audio Recording</b> and switch RemotePilot on
+              {hostMissing.includes("accessibility") ? <> (and RemotePilot under <b className="font-semibold text-white/85">Accessibility</b>, for mouse and keyboard)</> : null}. If it is already on, it belongs to an older version: the warning in the Mac app has a Fix button that clears it. Then quit and reopen the app there and connect again.
+            </>
+          )}
         </div>
       )}
     </div>
@@ -1331,15 +1356,16 @@ function Spinner() {
 
 /** Over the dimmed last frame while the session reconnects on its own. */
 function ReconnectOverlay({ attempt, text }: { attempt: number; text: string }) {
+  const { t } = useLang();
   const close = closeWindow;
   return (
     <div className="absolute inset-0 grid place-items-center p-6">
       <div role="status" className="animate-rise flex w-[320px] max-w-full flex-col items-center gap-3 rounded-2xl border border-white/10 glass p-6 text-center shadow-float">
         <Spinner />
-        <div className="text-callout font-semibold">Reconnecting… (attempt {attempt})</div>
+        <div className="text-callout font-semibold">{t(`正在重连…（第 ${attempt} 次）`, `Reconnecting… (attempt ${attempt})`)}</div>
         {text && <div className="text-caption text-white/60">{text}</div>}
         <Button variant="ghost" size="sm" className="!text-white/60 hover:!bg-white/10" onClick={close}>
-          Disconnect
+          {t("断开连接", "Disconnect")}
         </Button>
       </div>
     </div>
@@ -1389,6 +1415,7 @@ function HealthPanel({ h, shifted, onClose }: { h: Host; shifted: boolean; onClo
 
 /** `onSend` resolves to whether the message went out (a refused one stays in the field). */
 function ChatPanel({ msgs, onSend, onClose }: { msgs: { me: boolean; text: string }[]; onSend: (t: string) => Promise<boolean>; onClose: () => void }) {
+  const { t } = useLang();
   const [v, setV] = useState("");
   const end = useRef<HTMLDivElement>(null);
   // Braces: scrollIntoView returns a Promise in current WebView2, which React would call as cleanup.
@@ -1398,13 +1425,13 @@ function ChatPanel({ msgs, onSend, onClose }: { msgs: { me: boolean; text: strin
   return (
     <div className="animate-rise absolute bottom-3 right-3 z-20 flex h-[min(380px,calc(100%-72px))] w-[320px] flex-col overflow-hidden rounded-2xl border border-white/10 glass shadow-float">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
-        <span className="text-caption font-normal">Chat</span>
-        <IconButton label="Close chat" onClick={onClose} className="!text-white/60 hover:!bg-white/10">
+        <span className="text-caption font-normal">{t("聊天", "Chat")}</span>
+        <IconButton label={t("关闭聊天", "Close chat")} onClick={onClose} className="!text-white/60 hover:!bg-white/10">
           <X size={16} />
         </IconButton>
       </div>
       <div className="flex-1 space-y-2 overflow-y-auto p-3">
-        {msgs.length === 0 && <div className="pt-10 text-center text-caption text-white/40">Messages appear on the remote screen.</div>}
+        {msgs.length === 0 && <div className="pt-10 text-center text-caption text-white/40">{t("消息会实时显示在对方屏幕上。", "Messages appear on the remote screen.")}</div>}
         {msgs.map((m, i) => (
           <div key={i} className={`flex ${m.me ? "justify-end" : ""}`}>
             <div className={`max-w-[80%] rounded-2xl px-3 py-1.5 text-caption ${m.me ? "bg-accent text-on-accent" : "bg-white/10"}`}>{m.text}</div>
@@ -1416,12 +1443,12 @@ function ChatPanel({ msgs, onSend, onClose }: { msgs: { me: boolean; text: strin
         className="flex gap-2 border-t border-white/10 p-2"
         onSubmit={(e) => {
           e.preventDefault();
-          const t = v.trim();
-          if (t) void onSend(t).then((ok) => ok && setV(""));
+          const msg = v.trim();
+          if (msg) void onSend(msg).then((ok) => ok && setV(""));
         }}
       >
-        <input value={v} onChange={(e) => setV(e.target.value)} placeholder="Message" aria-label="Message" className="h-9 flex-1 rounded-xl bg-white/5 px-3 text-caption text-white outline-none placeholder:text-white/35" />
-        <button aria-label="Send" className="grid h-9 w-9 place-items-center rounded-full bg-accent text-on-accent">
+        <input value={v} onChange={(e) => setV(e.target.value)} placeholder={t("输入消息…", "Message")} aria-label={t("消息", "Message")} className="h-9 flex-1 rounded-xl bg-white/5 px-3 text-caption text-white outline-none placeholder:text-white/35" />
+        <button aria-label={t("发送", "Send")} className="grid h-9 w-9 place-items-center rounded-full bg-accent text-on-accent">
           <Send size={15} />
         </button>
       </form>
