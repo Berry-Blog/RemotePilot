@@ -3,6 +3,7 @@
 FROM rust:1-bookworm AS build
 WORKDIR /src
 COPY crates/tether-trust/ crates/tether-trust/
+COPY tools/oidc-mock/ tools/oidc-mock/
 COPY server/api/ server/api/
 WORKDIR /src/server/api
 RUN cargo build --release --locked
