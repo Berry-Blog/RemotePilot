@@ -771,8 +771,22 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
   return (
     // "dark": the session surface uses the dark palette whatever the app's theme (DESIGN.md).
     <div className="dark relative flex h-full flex-col bg-black text-white">
-      {/* stage */}
-      <div ref={stageRef} className={`relative min-h-0 flex-1 ${fit === "original" ? "overflow-auto" : "overflow-hidden"} grid place-items-center`}>
+      {/* stage — clicking the black letterbox margin outside the canvas drags the window */}
+      <div
+        ref={stageRef}
+        onMouseDown={(e) => {
+          if (!fullscreen && e.button === 0 && e.target === e.currentTarget && inTauri) {
+            e.preventDefault();
+            void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => {});
+          }
+        }}
+        onDoubleClick={(e) => {
+          if (!fullscreen && e.target === e.currentTarget && inTauri) {
+            void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().toggleMaximize()).catch(() => {});
+          }
+        }}
+        className={`relative min-h-0 flex-1 ${!fullscreen ? "cursor-move" : ""} ${fit === "original" ? "overflow-auto" : "overflow-hidden"} grid place-items-center`}
+      >
         <canvas
           key={useGl ? "gl" : "2d"}
           ref={canvasRef}
@@ -805,23 +819,8 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
         <RecordingSaved />
       </div>
 
-      {/* top edge drag strip so the frameless session window can always be dragged from its top border */}
-      {!fullscreen && (
-        <div
-          aria-hidden="true"
-          title={t("按住此处拖动窗口，双击最大化/还原", "Drag to move window, double-click to maximize")}
-          onMouseDown={(e) => {
-            if (e.button === 0 && inTauri) {
-              e.preventDefault();
-              void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => {});
-            }
-          }}
-          onDoubleClick={() => {
-            if (inTauri) void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().toggleMaximize()).catch(() => {});
-          }}
-          className="absolute inset-x-0 top-0 z-10 h-2.5 cursor-move"
-        />
-      )}
+      {/* frameless window edge & corner resize handles + top move strip */}
+      {!fullscreen && inTauri && <WindowHandles />}
 
       {/* toolbar handle: the only place that reveals a hidden toolbar */}
       {connected && !!frameSize.w && !(toolbar || chat.unread > 0) && (
@@ -858,7 +857,18 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
           role="toolbar"
           aria-label="Session (Ctrl+Alt+Home to use it with the keyboard)"
           data-testid="toolbar"
-          className="pointer-events-auto mt-2 flex items-center gap-1 glass rounded-full border border-white/10 p-1 shadow-float"
+          className="pointer-events-auto mt-2 flex cursor-grab items-center gap-1 glass rounded-full border border-white/10 p-1 shadow-float active:cursor-grabbing"
+          onMouseDown={(e) => {
+            if (e.button === 0 && inTauri && !(e.target as HTMLElement).closest("button")) {
+              e.preventDefault();
+              void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => {});
+            }
+          }}
+          onDoubleClick={(e) => {
+            if (inTauri && !(e.target as HTMLElement).closest("button")) {
+              void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().toggleMaximize()).catch(() => {});
+            }
+          }}
           // Local keyboard: arrows move along the toolbar and through an open menu.
           onKeyDown={(e) => {
             const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
@@ -1119,6 +1129,43 @@ async function setWindowTitle(t: string) {
   } catch {
     /* not in tauri */
   }
+}
+
+type ResizeDir = "East" | "North" | "NorthEast" | "NorthWest" | "South" | "SouthEast" | "SouthWest" | "West";
+
+/** Invisible edge/corner handles so the frameless Windows session window shows native resize cursors and drags smoothly from every border. */
+function WindowHandles() {
+  const startResize = (dir: ResizeDir) => (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startResizeDragging(dir)).catch(() => {});
+  };
+  const startMove = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => {});
+  };
+  const toggleMax = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().toggleMaximize()).catch(() => {});
+  };
+  return (
+    <>
+      {/* top drag bar (move window / double-click maximize) */}
+      <div aria-hidden="true" onMouseDown={startMove} onDoubleClick={toggleMax} className="absolute inset-x-3 top-0 z-10 h-3 cursor-move" />
+      {/* left / right / bottom resize edges */}
+      <div aria-hidden="true" onMouseDown={startResize("West")} className="absolute inset-y-3 left-0 z-30 w-1.5 cursor-ew-resize" />
+      <div aria-hidden="true" onMouseDown={startResize("East")} className="absolute inset-y-3 right-0 z-30 w-1.5 cursor-ew-resize" />
+      <div aria-hidden="true" onMouseDown={startResize("South")} className="absolute inset-x-3 bottom-0 z-30 h-1.5 cursor-ns-resize" />
+      {/* 4 corners */}
+      <div aria-hidden="true" onMouseDown={startResize("NorthWest")} className="absolute left-0 top-0 z-30 h-3 w-3 cursor-nwse-resize" />
+      <div aria-hidden="true" onMouseDown={startResize("NorthEast")} className="absolute right-0 top-0 z-30 h-3 w-3 cursor-nesw-resize" />
+      <div aria-hidden="true" onMouseDown={startResize("SouthWest")} className="absolute bottom-0 left-0 z-30 h-3 w-3 cursor-nesw-resize" />
+      <div aria-hidden="true" onMouseDown={startResize("SouthEast")} className="absolute bottom-0 right-0 z-30 h-3 w-3 cursor-nwse-resize" />
+    </>
+  );
 }
 
 function Sep() {
