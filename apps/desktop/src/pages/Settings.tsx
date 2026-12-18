@@ -603,7 +603,7 @@ function RecordingSection() {
 }
 
 function About({ status }: { status: Status | null }) {
-  const { t } = useLang();
+  const { lang, t } = useLang();
   const eff = usePolicy();
   const [up, setUp] = useState<UpdateStatus | string | null>(null);
   return (
@@ -628,7 +628,7 @@ function About({ status }: { status: Status | null }) {
         >
           {t("检查更新", "Check for updates")}
         </Button>
-        {up && <span className={typeof up !== "string" && up.stale ? "text-warn" : ""}>{typeof up === "string" ? up : updateLine(up)}</span>}
+        {up && <span className={typeof up !== "string" && up.stale ? "text-warn" : ""}>{typeof up === "string" ? up : updateLine(up, lang)}</span>}
       </div>
       <p>
         {t(
