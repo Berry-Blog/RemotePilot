@@ -222,6 +222,7 @@ TURN_BANDWIDTH_MBPS=32
 LUCKY_PORT=${LUCKY_PORT}
 EOF
 chmod 0640 "$TARGET_DIR/server.env"
+ln -sf server.env "$TARGET_DIR/.env"
 
 if [ ! -f "$TARGET_DIR/api.env" ]; then
 cat > "$TARGET_DIR/api.env" <<EOF
