@@ -10,7 +10,13 @@
 	}
 }
 
-http://127.0.0.1:{$LUCKY_PORT:21180} {
+http://:{$LUCKY_PORT:21180} {
+	bind 127.0.0.1
+
+	# 显式禁止外部访问内部 /peer-pk 接口
+	handle /peer-pk* {
+		respond "Not Found" 404
+	}
 	# 会合信令 WebSocket (hbbs)
 	handle /ws/id {
 		reverse_proxy 127.0.0.1:21118 {

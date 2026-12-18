@@ -130,7 +130,11 @@ cat > "$TARGET_DIR/Caddyfile" <<'CADDY'
 	}
 }
 
-http://127.0.0.1:{$LUCKY_PORT:21180} {
+http://:{$LUCKY_PORT:21180} {
+	bind 127.0.0.1
+	handle /peer-pk* {
+		respond "Not Found" 404
+	}
 	handle /ws/id {
 		reverse_proxy 127.0.0.1:21118 {
 			header_up X-Real-IP {client_ip}
