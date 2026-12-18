@@ -1202,7 +1202,7 @@ pub(crate) mod tests {
         let long = "L".repeat(4500);
         secret::store(id, &long).unwrap();
         assert_eq!(secret::load(id).as_deref(), Some(long.as_str()));
-        let part = |i: usize| format!("Tether sign-in/refresh-token {id} {i}");
+        let part = |i: usize| format!("{} sign-in/refresh-token {id} {i}", crate::APP_NAME);
         let old = secret::TEST.lock().unwrap().get(&part(1)).cloned().unwrap();
         // A shorter token: the older one's higher parts are deleted, and a leftover is not read.
         secret::store(id, "short").unwrap();

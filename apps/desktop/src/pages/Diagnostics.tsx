@@ -147,7 +147,7 @@ export function Diagnostics() {
             <div className="flex-1">
               <div className="text-callout">Verbose logging (1 hour)</div>
               <div className="mt-0.5 text-caption text-muted">
-                {verbose ? `On until ${new Date(info!.verboseUntil * 1000).toLocaleTimeString()}. ` : ""}Takes effect when Tether next starts.
+                {verbose ? `On until ${new Date(info!.verboseUntil * 1000).toLocaleTimeString()}. ` : ""}Takes effect when RemotePilot next starts.
               </div>
             </div>
             <Toggle label="Verbose logging" checked={verbose} onChange={(on) => invoke<number>("diag_verbose", { on }).then(() => load()).catch((e) => setMsg({ ok: false, text: errorText(e) }))} />

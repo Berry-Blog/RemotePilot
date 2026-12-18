@@ -211,7 +211,7 @@ export function Hosts() {
 
   const connect = useCallback(
     (id: string, kind: Kind) => {
-      if (id.startsWith("m:")) return toast.show("No remote access: Tether is not installed on this machine.", 3000);
+      if (id.startsWith("m:")) return toast.show("No remote access: RemotePilot is not installed on this machine.", 3000);
       if (!canConnect) return toast.show("Your organisation does not allow connecting to other devices.", 3000);
       invoke<string>("open_session", { peer: id, conn: kind === "file-transfer" ? "file-transfer" : "default", viewOnly: kind === "view-only" }).then(
         () => actions.logSession(id, kind),

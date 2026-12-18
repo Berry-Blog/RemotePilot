@@ -39,13 +39,22 @@ function WindowControls({ dark }: { dark: boolean }) {
   );
 }
 
-/** Flat mark: accent tile with two linked screens. */
+/** RemotePilot brand mark: gradient tile with remote display frame and pilot pointer. */
 export function Logo({ size = 22 }: { size?: number }) {
+  const id = useId();
   return (
     <svg width={size} height={size} viewBox="0 0 1024 1024" aria-hidden>
-      <rect x="64" y="64" width="896" height="896" rx="216" fill="var(--accent)" />
-      <rect x="236" y="300" width="352" height="248" rx="44" fill="none" stroke="#fff" strokeWidth="56" />
-      <rect x="436" y="476" width="352" height="248" rx="44" fill="#fff" fillOpacity="0.25" stroke="#fff" strokeWidth="56" />
+      <defs>
+        <linearGradient id={`${id}-bg`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#0F4C81" />
+          <stop offset="55%" stopColor="#1D4ED8" />
+          <stop offset="100%" stopColor="#0EA5E9" />
+        </linearGradient>
+      </defs>
+      <rect x="64" y="64" width="896" height="896" rx="220" fill={`url(#${id}-bg)`} />
+      <rect x="196" y="236" width="540" height="380" rx="56" fill="none" stroke="#FFFFFF" strokeOpacity="0.92" strokeWidth="52" />
+      <line x1="340" y1="696" x2="592" y2="696" stroke="#FFFFFF" strokeOpacity="0.72" strokeWidth="48" strokeLinecap="round" />
+      <path d="M524 388 L828 532 L676 588 L620 740 Z" fill="#FFFFFF" stroke="#0F4C81" strokeWidth="24" strokeLinejoin="round" />
     </svg>
   );
 }

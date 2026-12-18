@@ -107,7 +107,7 @@ const store = (k: string) => {
 /** Human wording for the core's msgbox texts. */
 function friendly(text: string): string {
   const t = text.toLowerCase();
-  if (t.includes("offline")) return "The remote device is offline. Make sure Tether is running on it.";
+  if (t.includes("offline")) return "The remote device is offline. Make sure RemotePilot is running on it.";
   if (t.includes("not exist") || t.includes("id does not exist")) return "No device with this ID. Check the number and try again.";
   if (t.includes("timeout") || t.includes("timed out")) return "The connection timed out. Check both devices' internet connection.";
   if (t.includes("reset by the peer") || t.includes("closed")) return "The remote side ended the session.";
@@ -297,7 +297,7 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
         case "peer_info":
           setInfo(p);
           setControlOff(false); // new connection: the host resends it if control is off
-          setWindowTitle(`${p.hostname || formatId(peer)} — Tether`);
+          setWindowTitle(`${p.hostname || formatId(peer)} — RemotePilot`);
           invoke("session_apply_fluxrt", { key });
           if (p.displays?.length) {
             const i = Math.min(p.current_display ?? 0, p.displays.length - 1);
@@ -442,7 +442,7 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
     if (type === "tether-mac-permission") {
       const missing = title.split(",");
       setHostMissing(missing);
-      if (!missing.includes("screen-recording")) toast.show("The Mac ignores mouse and keyboard: Accessibility is not allowed for Tether there (see the help in the window).");
+      if (!missing.includes("screen-recording")) toast.show("The Mac ignores mouse and keyboard: Accessibility is not allowed for RemotePilot there (see the help in the window).");
       return;
     }
     if (type === "connecting" && series.current) return; // keep the reconnect overlay
@@ -1092,7 +1092,7 @@ function ActionsMenu({ windows, service, adminOn, onCad, onElevate, onAsk, agent
           {windows &&
             item(
               "Send Ctrl+Alt+Del",
-              service ? "Opens the Windows security screen" : "Needs Tether installed on the remote PC. TetherQS cannot send it.",
+              service ? "Opens the Windows security screen" : "Needs RemotePilot installed on the remote PC. Quick support cannot send it.",
               onCad,
               !service,
             )}
@@ -1122,11 +1122,11 @@ function ConfirmAction({ what, windows, service, onCancel, onConfirm }: { what: 
     ? service
       ? "The remote computer locks. Its user signs back in; you see the lock screen and can type the password if you know it."
       : windows
-        ? "Tether is not installed as a service on the remote PC (TetherQS): you will not see the lock screen and cannot sign back in. Only the person at the computer can unlock it."
+        ? "RemotePilot is not installed as a service on the remote PC: you will not see the lock screen and cannot sign back in. Only the person at the computer can unlock it."
         : "You may not be able to see the lock screen or sign back in remotely. The person at the computer may have to unlock it."
     : service
-      ? "The session ends. Tether starts again with the computer; reconnect once it is back."
-      : "The session ends. TetherQS does not start again by itself: the person at the computer has to start it and tell you the new password.";
+      ? "The session ends. RemotePilot starts again with the computer; reconnect once it is back."
+      : "The session ends. Quick support does not start again by itself: the person at the computer has to start it and tell you the new password.";
   return (
     <div role="dialog" aria-label={title} className="animate-rise absolute left-1/2 top-16 z-30 w-[360px] -translate-x-1/2 rounded-2xl border border-white/10 glass p-4 text-center shadow-float">
       <div className="text-callout font-semibold">{title}</div>
@@ -1301,9 +1301,9 @@ function FirstImage({ hostMissing }: { hostMissing: string[] }) {
       <div className="text-caption text-white/70">{screen ? "The Mac does not share its screen yet" : "Waiting for the first image…"}</div>
       {(screen || late) && (
         <div role="status" className="max-w-[420px] rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-left text-footnote leading-relaxed text-white/70">
-          {screen ? "The Mac has not allowed Tether to record its screen. " : "Still no picture. If the remote computer is a Mac, it probably has not allowed Tether to record its screen. "}
-          Ask the person there to open <b className="font-semibold text-white/85">System Settings → Privacy &amp; Security → Screen &amp; System Audio Recording</b> and switch Tether on
-          {hostMissing.includes("accessibility") ? <> (and Tether under <b className="font-semibold text-white/85">Accessibility</b>, for mouse and keyboard)</> : null}. If it is already on, it belongs to an older version: the warning in the Mac app has a Fix button that clears it. Then quit and reopen the app there and connect again.
+          {screen ? "The Mac has not allowed RemotePilot to record its screen. " : "Still no picture. If the remote computer is a Mac, it probably has not allowed RemotePilot to record its screen. "}
+          Ask the person there to open <b className="font-semibold text-white/85">System Settings → Privacy &amp; Security → Screen &amp; System Audio Recording</b> and switch RemotePilot on
+          {hostMissing.includes("accessibility") ? <> (and RemotePilot under <b className="font-semibold text-white/85">Accessibility</b>, for mouse and keyboard)</> : null}. If it is already on, it belongs to an older version: the warning in the Mac app has a Fix button that clears it. Then quit and reopen the app there and connect again.
         </div>
       )}
     </div>

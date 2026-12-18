@@ -89,7 +89,7 @@ export function ConnectionManager() {
       <div className="flex h-full flex-col">
         <TitleBar>
           <Logo size={20} />
-          <span className="text-caption font-semibold">Tether</span>
+          <span className="text-caption font-semibold">RemotePilot</span>
         </TitleBar>
         <div className="grid flex-1 place-items-center text-caption text-muted">No active connections</div>
       </div>

@@ -195,7 +195,7 @@ function MacPermissions() {
     <div role="alert" className="mb-6 rounded-2xl border border-warn/40 bg-warn/10 px-5 py-4">
       <div className="text-callout font-semibold">{m.screen ? "A technician cannot control this Mac yet" : "A technician cannot see this Mac's screen yet"}</div>
       <div className="mt-1 text-caption text-muted">
-        Click Fix, switch Tether on in System Settings, then choose Quit &amp; Reopen. A switch that is already on can belong to an older version; Fix clears it.
+        Click Fix, switch RemotePilot on in System Settings, then choose Quit &amp; Reopen. A switch that is already on can belong to an older version; Fix clears it.
       </div>
       <div className="mt-3 flex gap-2">
         {!m.screen && (
@@ -241,7 +241,7 @@ export function Home() {
     <div className="flex h-full flex-col overflow-hidden bg-canvas">
       <TitleBar>
         <Logo size={20} />
-        <span className="text-caption font-semibold">Tether</span>
+        <span className="text-caption font-semibold">RemotePilot</span>
         <div className="flex-1" data-tauri-drag-region />
         <StatusPill s={s} />
         {mode.policy !== "off" && (

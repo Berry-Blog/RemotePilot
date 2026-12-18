@@ -490,7 +490,7 @@ mod tests {
 
     #[test]
     fn default_folder_is_named_after_the_app() {
-        let name = if env!("TETHER_INSTANCE").is_empty() { "Tether" } else { crate::APP_NAME };
+        let name = if env!("TETHER_INSTANCE").is_empty() { "RemotePilot" } else { crate::APP_NAME };
         let want = if cfg!(target_os = "macos") { format!("%HOME%/Movies/{name}") } else { format!(r"%USERPROFILE%\Videos\{name}") };
         assert_eq!(DEFAULT_FOLDER, want);
     }

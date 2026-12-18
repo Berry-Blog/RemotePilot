@@ -332,7 +332,7 @@ mod tests {
     fn firewall_rule_is_the_app_name() {
         assert_eq!(FIREWALL_RULE, crate::APP_NAME);
         if env!("TETHER_INSTANCE").is_empty() {
-            assert_eq!(FIREWALL_RULE, "Tether");
+            assert_eq!(FIREWALL_RULE, "RemotePilot");
         }
     }
 
