@@ -9,6 +9,7 @@ import { errorText } from "../../lib/policy";
 import { uiLang } from "../../lib/hosts/health";
 import { ago, OnlineDot, TagChip, TagInput } from "./bits";
 import { HealthSection, useStatusHost } from "./Health";
+import { useLang } from "../../lib/i18n";
 
 interface AuditRow {
   ts: number;
@@ -44,6 +45,7 @@ export function Detail({
   /** The health summary already joined to a host row (a claim to it cannot be linked). */
   holderOf?: (id: string) => StatusSummary | "conflict" | undefined;
 }) {
+  const { t } = useLang();
   const entry = useHosts((s) => (Object.hasOwn(s.store.hosts, h.id) ? s.store.hosts[h.id] : undefined));
   const me = useHosts((s) => s.team.me);
   const teamOn = useHosts((s) => !!s.store.team?.enabled);
@@ -86,16 +88,16 @@ export function Detail({
             <OnlineDot s={h.online} />
             {formatId(h.id)}
             <IconButton
-              label="Copy ID"
+              label={t("复制设备 ID", "Copy ID")}
               className="!h-6 !w-6"
-              onClick={() => navigator.clipboard.writeText(h.id).then(() => onToast("ID copied"), () => {})}
+              onClick={() => navigator.clipboard.writeText(h.id).then(() => onToast(t("已复制设备 ID", "ID copied")), () => {})}
             >
               <Copy size={12} />
             </IconButton>
           </div>
         </div>
         {!h.agentOnly && (
-          <IconButton label={h.pinned ? "Unpin" : "Pin"} active={h.pinned} onClick={() => actions.setPinned([h.id], !h.pinned)}>
+          <IconButton label={h.pinned ? t("取消置顶", "Unpin") : t("置顶设备", "Pin")} active={h.pinned} onClick={() => actions.setPinned([h.id], !h.pinned)}>
             {h.pinned ? <PinOff size={16} /> : <Pin size={16} />}
           </IconButton>
         )}
@@ -104,27 +106,27 @@ export function Detail({
       {h.agentOnly ? (
         <div className="mt-4 rounded-xl bg-parchment px-3 py-2 text-footnote text-muted">
           {h.conflict
-            ? `In conflict with another agent for host ${nameOf?.(h.status?.tether_id ?? "") || h.status?.tether_id || ""}.`
+            ? t(`与另一台主机的监控代理冲突：${nameOf?.(h.status?.tether_id ?? "") || h.status?.tether_id || ""}。`, `In conflict with another agent for host ${nameOf?.(h.status?.tether_id ?? "") || h.status?.tether_id || ""}.`)
             : h.status?.claimed_id
-              ? "This agent is not linked to a host yet. Its health is reported by the monitor agent."
+              ? t("该监控代理尚未关联到主机，其健康状态由监控代理上报。", "This agent is not linked to a host yet. Its health is reported by the monitor agent.")
               : h.status?.no_claim || (typeof report === "object" && report?.no_claim)
-                ? "Link dismissed. This agent is not linked to a host."
-                : "No remote access: Tether is not installed on this machine. Its health is reported by the monitor agent."}
+                ? t("已忽略关联，该代理未关联到主机。", "Link dismissed. This agent is not linked to a host.")
+                : t("不支持远程控制：该设备未安装 RemotePilot，仅上报健康状态。", "No remote access: RemotePilot is not installed on this machine. Its health is reported by the monitor agent.")}
         </div>
       ) : (
         <>
           <div className="mt-4 flex gap-2" title={why}>
             <Button variant="primary" size="md" className="flex-1" disabled={!canConnect} onClick={() => onConnect(h.id, "default")}>
-              Connect <ArrowRight size={15} />
+              {t("立即连接", "Connect")} <ArrowRight size={15} />
             </Button>
-            <Button variant="secondary" size="md" className="!px-3" disabled={!canConnect} onClick={() => onConnect(h.id, "file-transfer")} aria-label="Transfer files" title="Transfer files (Shift+Enter)">
+            <Button variant="secondary" size="md" className="!px-3" disabled={!canConnect} onClick={() => onConnect(h.id, "file-transfer")} aria-label={t("文件传输", "Transfer files")} title={t("文件传输 (Shift+Enter)", "Transfer files (Shift+Enter)")}>
               <FolderSync size={16} />
             </Button>
-            <Button variant="secondary" size="md" className="!px-3" disabled={!canConnect} onClick={() => onConnect(h.id, "view-only")} aria-label="View only" title="View only (Alt+Enter)">
+            <Button variant="secondary" size="md" className="!px-3" disabled={!canConnect} onClick={() => onConnect(h.id, "view-only")} aria-label={t("仅观看模式", "View only")} title={t("仅观看模式 (Alt+Enter)", "View only (Alt+Enter)")}>
               <Eye size={16} />
             </Button>
           </div>
-          <div className="mt-2 text-footnote text-muted">Enter connects · Shift+Enter files · Alt+Enter view only</div>
+          <div className="mt-2 text-footnote text-muted">{t("Enter 远程控制 · Shift+Enter 文件传输 · Alt+Enter 仅观看", "Enter connects · Shift+Enter files · Alt+Enter view only")}</div>
         </>
       )}
 
@@ -132,12 +134,12 @@ export function Detail({
       {!h.agentOnly && (
         <>
       <label className="mt-6 flex items-center justify-between text-footnote font-semibold text-muted" htmlFor="host-name">
-        Name {ro && <span className="font-normal">Managed by your team</span>}
+        {t("备注名称", "Name")} {ro && <span className="font-normal">{t("由团队托管", "Managed by your team")}</span>}
       </label>
       <input
         id="host-name"
         value={name}
-        placeholder={h.hostname || "Name this host"}
+        placeholder={h.hostname || t("输入设备备注名", "Name this host")}
         disabled={ro}
         onChange={(e) => setName((edit.current.name = e.target.value.slice(0, 64)))}
         onBlur={save}
@@ -149,19 +151,19 @@ export function Detail({
       />
 
       <div className="mt-5 flex items-center justify-between text-footnote font-semibold text-muted">
-        Tags {ro && <span className="font-normal">Managed by your team</span>}
+        {t("标签", "Tags")} {ro && <span className="font-normal">{t("由团队托管", "Managed by your team")}</span>}
       </div>
       <div className="mt-1.5 flex flex-wrap gap-1">
-        {h.tags.map((t) => (
-          <TagChip key={t} tag={t} meta={meta} onRemove={ro ? undefined : () => actions.removeTags([h.id], [t])} />
+        {h.tags.map((tg) => (
+          <TagChip key={tg} tag={tg} meta={meta} onRemove={ro ? undefined : () => actions.removeTags([h.id], [tg])} />
         ))}
-        {h.auto.map((t) => (
-          <TagChip key={t} tag={t} meta={meta} auto />
+        {h.auto.map((tg) => (
+          <TagChip key={tg} tag={tg} meta={meta} auto />
         ))}
       </div>
       {!ro && (
         <div className="mt-2">
-          <TagInput inputId="detail-tag" known={known} onAdd={(t) => actions.addTags([h.id], [t])} placeholder="Add tag (site:berlin)" />
+          <TagInput inputId="detail-tag" known={known} onAdd={(tg) => actions.addTags([h.id], [tg])} placeholder={t("添加标签（如 office:shanghai）", "Add tag (site:berlin)")} />
         </div>
       )}
         </>
@@ -177,13 +179,13 @@ export function Detail({
       {!h.agentOnly && (
         <>
       <label className="mt-5 flex items-center justify-between text-footnote font-semibold text-muted" htmlFor="host-notes">
-        Notes <span className="font-normal">Only on this PC</span>
+        {t("备注信息", "Notes")} <span className="font-normal">{t("仅保存在本机", "Only on this PC")}</span>
       </label>
       <textarea
         id="host-notes"
         value={notes}
         rows={4}
-        placeholder="Anything worth remembering. Do not store passwords here."
+        placeholder={t("记录设备用途等备忘信息（请勿在此存放密码）。", "Anything worth remembering. Do not store passwords here.")}
         onChange={(e) => setNotes((edit.current.notes = e.target.value.slice(0, 4000)))}
         onBlur={save}
         onKeyDown={(e) => {
@@ -198,13 +200,13 @@ export function Detail({
       <dl className="mt-5 grid grid-cols-[88px_1fr] gap-x-3 gap-y-1.5 text-footnote">
         {(
           [
-            ["Hostname", h.hostname],
-            ["User", h.user],
-            ["OS", h.os && `${osFamily(h.os)} · ${h.os}`],
-            ["Version", h.version],
-            ["Last session", h.last ? `${ago(h.last)} · ${new Date(h.last * 1000).toLocaleString()}` : ""],
-            ["Heartbeat", h.seen ? ago(h.seen) : ""],
-            ["Source", [h.recent || h.last ? "Recent" : "", h.manual ? "Added by hand" : "", h.org ? `Organisation (${h.profile})` : ""].filter(Boolean).join(" · ")],
+            [t("主机名", "Hostname"), h.hostname],
+            [t("用户名", "User"), h.user],
+            [t("操作系统", "OS"), h.os && `${osFamily(h.os)} · ${h.os}`],
+            [t("版本", "Version"), h.version],
+            [t("最近会话", "Last session"), h.last ? `${ago(h.last)} · ${new Date(h.last * 1000).toLocaleString()}` : ""],
+            [t("最近心跳", "Heartbeat"), h.seen ? ago(h.seen) : ""],
+            [t("来源", "Source"), [h.recent || h.last ? t("最近连接", "Recent") : "", h.manual ? t("手动添加", "Added by hand") : "", h.org ? `${t("组织设备", "Organisation")} (${h.profile})` : ""].filter(Boolean).join(" · ")],
           ] as const
         )
           .filter(([, v]) => v)
@@ -219,9 +221,9 @@ export function Detail({
       </dl>
 
       <div className="mt-5 flex items-center gap-2 text-footnote font-semibold text-muted">
-        <History size={13} /> Session history
+        <History size={13} /> {t("会话记录", "Session history")}
       </div>
-      {history.length === 0 && <div className="mt-1 text-footnote text-muted">No sessions from this app yet.</div>}
+      {history.length === 0 && <div className="mt-1 text-footnote text-muted">{t("暂无本机发起的会话记录。", "No sessions from this app yet.")}</div>}
       <ul className="mt-1 space-y-0.5">
         {history.slice(0, 8).map((x) => (
           <li key={x.t + x.conn} className="flex justify-between text-footnote">
@@ -257,7 +259,7 @@ export function Detail({
       {!h.agentOnly && (
         <div className="mt-auto pt-6">
           <Button size="sm" variant="danger" onClick={() => onRemove([h.id])}>
-            <Trash2 size={14} /> Remove host
+            <Trash2 size={14} /> {t("移除主机", "Remove host")}
           </Button>
         </div>
       )}

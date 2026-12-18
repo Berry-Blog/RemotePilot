@@ -77,7 +77,7 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
   const localSep = navigator.userAgent.includes("Windows") ? "\\" : "/";
   const [local, setLocal] = useState<{ path: string; entries: Entry[] }>({ path: "", entries: [] });
   const [remote, setRemote] = useState<{ path: string; entries: Entry[] }>({ path: "", entries: [] });
-  const [toDelete, setToDelete] = useState<Entry[] | null>(null);
+  const [toDelete, setToDelete] = useState<{ remote: boolean; items: Entry[] } | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [hostname, setHostname] = useState("");
   const remotePathRef = useRef("");
@@ -220,18 +220,20 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
     invoke("fs_override", { key, id: x.id, fileNum: x.file_num, needOverride: overwrite, remember: rest, isUpload: x.is_upload }).catch((e) => setError(errorText(e)));
   };
 
-  const removeRemote = (es: Entry[]) => {
+  const removeItems = (isRemote: boolean, es: Entry[]) => {
     setToDelete(null);
+    const base = isRemote ? remote.path : local.path;
+    const sep = isRemote ? remoteSep : localSep;
     Promise.all(
       es.map((e) => {
         const id = nextJob++;
-        const path = join(remote.path, e.name, remoteSep);
-        if (isDir(e)) dirDeletes.current.set(id, [path, remoteSep]);
-        return invoke("fs_remove", { key, id, path, isRemote: true, isDir: isDir(e) });
+        const path = join(base, e.name, sep);
+        if (isRemote && isDir(e)) dirDeletes.current.set(id, [path, sep]);
+        return invoke("fs_remove", { key, id, path, isRemote, isDir: isDir(e) });
       }),
     )
       .catch((e) => setError(errorText(e)))
-      .finally(() => setTimeout(() => loadRemote(remote.path), 300));
+      .finally(() => setTimeout(() => (isRemote ? loadRemote(remote.path) : loadLocal(local.path)), 300));
   };
 
   if (password) {
@@ -286,6 +288,7 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
           onUp={() => loadLocal(parent(local.path, localSep))}
           onRefresh={() => loadLocal(local.path)}
           onNewFolder={local.path && local.path !== DRIVES ? () => setNewFolder({ remote: false, name: "" }) : undefined}
+          onDelete={local.path && local.path !== DRIVES ? (es) => setToDelete({ remote: false, items: es }) : undefined}
           onTransfer={(es) => transfer("local", es)}
           transferIcon={<ArrowUpFromLine size={15} />}
           transferLabel={t("上传", "Upload")}
@@ -306,7 +309,7 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
           transferIcon={<ArrowDownToLine size={15} />}
           transferLabel={t("下载", "Download")}
           onNewFolder={remote.path && remote.path !== DRIVES ? () => setNewFolder({ remote: true, name: "" }) : undefined}
-          onDelete={setToDelete}
+          onDelete={remote.path && remote.path !== DRIVES ? (es) => setToDelete({ remote: true, items: es }) : undefined}
           onDropFrom="local"
           onDrop={(names) => transfer("local", local.entries.filter((x) => names.includes(x.name)))}
         />
@@ -351,15 +354,22 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
       {existing[0] && <Overwrite key={`${existing[0].id}:${existing[0].file_num}`} x={existing[0]} onAnswer={(o, rest) => answerExisting(existing[0], o, rest)} />}
       {toDelete && (
         <Modal width={360} onClose={() => setToDelete(null)}>
-          <h2 className="text-headline font-semibold">{toDelete.length === 1 ? t(`确定删除“${toDelete[0].name}”？`, `Delete "${toDelete[0].name}"?`) : t(`确定删除选中的 ${toDelete.length} 项？`, `Delete ${toDelete.length} items?`)}</h2>
+          <h2 className="text-headline font-semibold">
+            {toDelete.items.length === 1
+              ? t(`确定删除“${toDelete.items[0].name}”？`, `Delete "${toDelete.items[0].name}"?`)
+              : t(`确定删除选中的 ${toDelete.items.length} 项？`, `Delete ${toDelete.items.length} items?`)}
+          </h2>
           <p className="mt-2 text-callout text-muted">
-            {t(`将从远程设备永久删除${toDelete.some(isDir) ? "（包含文件夹内全部内容）" : ""}，此操作不可撤销。`, `${toDelete.length === 1 ? "It is" : "They are"} deleted on the remote device${toDelete.some(isDir) ? ", folders with everything in them" : ""}. This cannot be undone.`)}
+            {t(
+              `将从${toDelete.remote ? "远程设备" : "本机电脑"}永久删除${toDelete.items.some(isDir) ? "（包含文件夹内全部内容）" : ""}，此操作不可撤销。`,
+              `${toDelete.items.length === 1 ? "It is" : "They are"} deleted on ${toDelete.remote ? "the remote device" : "this computer"}${toDelete.items.some(isDir) ? ", folders with everything in them" : ""}. This cannot be undone.`,
+            )}
           </p>
           <div className="mt-6 flex gap-2">
             <Button className="flex-1" onClick={() => setToDelete(null)}>
               {t("取消", "Cancel")}
             </Button>
-            <Button variant="danger" className="flex-1" data-autofocus onClick={() => removeRemote(toDelete)}>
+            <Button variant="danger" className="flex-1" data-autofocus onClick={() => removeItems(toDelete.remote, toDelete.items)}>
               {t("删除", "Delete")}
             </Button>
           </div>
@@ -440,7 +450,21 @@ function Pane(p: PaneProps) {
   const { t } = useLang();
   const [over, setOver] = useState(false);
   const [sel, setSel] = useState(emptySelection);
-  useEffect(() => setSel(emptySelection), [p.path]);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    setSel(emptySelection);
+    setMenu(null);
+  }, [p.path]);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    window.addEventListener("click", close);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("blur", close);
+    };
+  }, [menu]);
   const names = p.entries.map((e) => e.name);
   const selected = p.entries.filter((e) => sel.names.includes(e.name));
   const n = selected.length;
@@ -527,6 +551,11 @@ function Pane(p: PaneProps) {
                 ev.dataTransfer.setData(`x-tether/${p.onDropFrom === "local" ? "remote" : "local"}`, JSON.stringify(drag));
               }}
               onClick={(ev) => setSel(clickSelect(names, sel, e.name, { toggle: ev.ctrlKey || ev.metaKey, range: ev.shiftKey }))}
+              onContextMenu={(ev) => {
+                ev.preventDefault();
+                if (!sel.names.includes(e.name)) setSel(clickSelect(names, sel, e.name));
+                setMenu({ x: Math.min(ev.clientX, window.innerWidth - 180), y: Math.min(ev.clientY, window.innerHeight - 200) });
+              }}
               onDoubleClick={() => (isDir(e) ? p.onOpen(e) : p.onTransfer([e]))}
               className={`mx-1 flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-caption ${sel.names.includes(e.name) ? "bg-accent/15" : "hover:bg-parchment"}`}
             >
@@ -539,6 +568,81 @@ function Pane(p: PaneProps) {
           ))
         )}
       </div>
+      {menu && (
+        <div
+          style={{ left: menu.x, top: menu.y }}
+          className="fixed z-50 w-44 overflow-hidden rounded-xl border border-hairline bg-tile py-1 shadow-float text-caption"
+          onClick={(ev) => ev.stopPropagation()}
+        >
+          {n === 1 && isDir(selected[0]) && (
+            <button
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-parchment"
+              onClick={() => {
+                setMenu(null);
+                p.onOpen(selected[0]);
+              }}
+            >
+              <Folder size={14} className="text-accent" /> {t("打开文件夹", "Open folder")}
+            </button>
+          )}
+          {n > 0 && (
+            <button
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-parchment"
+              onClick={() => {
+                setMenu(null);
+                p.onTransfer(selected);
+              }}
+            >
+              {p.transferIcon} {p.transferLabel}
+              {n > 1 ? t(` (${n} 项)`, ` (${n})`) : ""}
+            </button>
+          )}
+          {n > 0 && (
+            <button
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-parchment"
+              onClick={() => {
+                setMenu(null);
+                const sep = p.path.includes("\\") ? "\\" : "/";
+                navigator.clipboard.writeText(selected.map((e) => join(p.path, e.name, sep)).join("\n")).catch(() => {});
+              }}
+            >
+              {t("复制路径", "Copy path")}
+            </button>
+          )}
+          {p.onNewFolder && (
+            <button
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-parchment"
+              onClick={() => {
+                setMenu(null);
+                p.onNewFolder?.();
+              }}
+            >
+              <FolderPlus size={14} /> {t("新建文件夹", "New folder")}
+            </button>
+          )}
+          {p.onDelete && n > 0 && (
+            <button
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-danger hover:bg-danger/10"
+              onClick={() => {
+                setMenu(null);
+                p.onDelete?.(selected);
+              }}
+            >
+              <Trash2 size={14} /> {n > 1 ? t(`删除 (${n} 项)`, `Delete (${n})`) : t("删除", "Delete")}
+            </button>
+          )}
+          <div className="my-1 border-t border-hairline" />
+          <button
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-parchment"
+            onClick={() => {
+              setMenu(null);
+              p.onRefresh();
+            }}
+          >
+            <RefreshCw size={14} /> {t("刷新", "Refresh")}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

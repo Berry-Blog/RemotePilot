@@ -7,6 +7,7 @@ import { formatId } from "../../lib/ipc";
 import { label, osFamily, type Host, type Store } from "../../lib/hosts/model";
 import { healthRank, healthText } from "../../lib/hosts/health";
 import { ago, HealthDot, OnlineDot, TagChip } from "./bits";
+import { useLang } from "../../lib/i18n";
 
 export const ROW = 36;
 const OVERSCAN = 8;
@@ -202,6 +203,7 @@ export function HostTable({
   onToggleAll: () => void;
   onOpen: (id: string) => void;
 }) {
+  const { t } = useLang();
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [height, setHeight] = useState(600);
@@ -258,20 +260,20 @@ export function HostTable({
           <input type="checkbox" aria-label="Select all shown" checked={all} onChange={onToggleAll} tabIndex={-1} className="h-3.5 w-3.5 accent-[var(--accent)]" />
         </span>
         <span />
-        {head("name", "Name")}
-        {head("id", "ID")}
-        <span className="hidden text-footnote font-semibold text-muted @min-[600px]:block">Tags</span>
+        {head("name", t("名称", "Name"))}
+        {head("id", t("设备 ID", "ID"))}
+        <span className="hidden text-footnote font-semibold text-muted @min-[600px]:block">{t("标签", "Tags")}</span>
         {hv && (
           <>
-            {head("health", "Health", "hidden @min-[600px]:flex")}
-            {head("products", "Products", "hidden @min-[1300px]:flex")}
-            {head("agent", "Agent", "hidden @min-[1300px]:flex")}
-            {head("customer", "Customer", "hidden @min-[1300px]:flex")}
+            {head("health", t("健康", "Health"), "hidden @min-[600px]:flex")}
+            {head("products", t("软件", "Products"), "hidden @min-[1300px]:flex")}
+            {head("agent", t("代理", "Agent"), "hidden @min-[1300px]:flex")}
+            {head("customer", t("客户", "Customer"), "hidden @min-[1300px]:flex")}
           </>
         )}
-        {head("os", "OS", wide)}
-        {head("version", "Version", wide)}
-        {head("last", "Last active", wide)}
+        {head("os", t("系统", "OS"), wide)}
+        {head("version", t("版本", "Version"), wide)}
+        {head("last", t("最近活跃", "Last active"), wide)}
       </div>
       <div ref={ref} data-testid="host-scroll" onScroll={(e) => setTop(e.currentTarget.scrollTop)} className="relative min-h-0 flex-1 overflow-y-auto px-2 py-1">
         <div style={{ height: rows.length * ROW }} className="relative">

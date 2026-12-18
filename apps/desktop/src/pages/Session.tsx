@@ -475,7 +475,14 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
       return;
     }
     // The host dropped a click or key aimed at its own Tether window (only its user may use it).
-    if (type === "info" && title === "tether-own-window") return toast.show(text, 4000);
+    if (type === "info" && title === "tether-own-window")
+      return toast.show(
+        t(
+          "对方电脑上的 RemotePilot 窗口仅限对方本人操作（如需断开连接，请点击顶部工具栏最右侧的红色断开按钮）。",
+          "The RemotePilot window on the remote computer can only be used by the person at that computer. Use the red Disconnect button on the top toolbar to end the session.",
+        ),
+        5000,
+      );
     if (type === "connecting") return setPhase({ kind: "connecting", text: friendly(text) || "Connecting…" });
     if (type === "success" || type === "info" || type === "nocancel-info") return;
     if (text.toLowerCase().includes("waiting") || type.includes("wait")) return setPhase({ kind: "connecting", text: "Waiting for the person at the remote computer to click Accept…" });
@@ -826,22 +833,22 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
             bs[(bs.indexOf(document.activeElement as HTMLElement) + d + bs.length) % bs.length]?.focus();
           }}
         >
-          <div className="flex items-center gap-2 pl-2 pr-3" data-tauri-drag-region>
-            <span className={`h-2 w-2 rounded-full ${connected ? latencyColor : "bg-warn"}`} />
+          <div className="flex cursor-grab select-none items-center gap-2 pl-2 pr-3 active:cursor-grabbing" data-tauri-drag-region title={t("按住此处拖动窗口", "Drag here to move window")}>
+            <span className={`pointer-events-none h-2 w-2 rounded-full ${connected ? latencyColor : "bg-warn"}`} />
             {/* Narrow window: the name gives way so the toolbar fits (the window title has it too). */}
-            <span className="max-w-[180px] truncate text-caption font-normal max-[800px]:hidden" title={name}>
+            <span className="pointer-events-none max-w-[180px] truncate text-caption font-normal max-[800px]:hidden" title={name}>
               {name}
             </span>
             {secured && (
-              <span title={fingerprint ? `End-to-end encrypted\nPeer fingerprint: ${fingerprint}` : "End-to-end encrypted"} className="text-white/70">
+              <span title={fingerprint ? `End-to-end encrypted\nPeer fingerprint: ${fingerprint}` : "End-to-end encrypted"} className="pointer-events-none text-white/70">
                 <ShieldCheck size={14} />
               </span>
             )}
-            {route && <span className="rounded-[5px] bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white/70">{route}</span>}
-            {viewOnly && <span className="rounded-[5px] bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white/70">View only</span>}
+            {route && <span className="pointer-events-none rounded-[5px] bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white/70">{route}</span>}
+            {viewOnly && <span className="pointer-events-none rounded-[5px] bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white/70">{t("仅查看", "View only")}</span>}
             {local && (
-              <span role="status" data-testid="kbd-local" className="whitespace-nowrap rounded-sm bg-accent px-1.5 py-0.5 text-footnote text-on-accent">
-                Keyboard: this window, Esc to return
+              <span role="status" data-testid="kbd-local" className="pointer-events-none whitespace-nowrap rounded-sm bg-accent px-1.5 py-0.5 text-footnote text-on-accent">
+                {t("键盘已切至工具栏，按 Esc 返回远程", "Keyboard: this window, Esc to return")}
               </span>
             )}
           </div>
