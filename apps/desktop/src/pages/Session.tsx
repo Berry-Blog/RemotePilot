@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Minimize,
   Minus,
+  Monitor,
   MonitorCog,
   MonitorSmartphone,
   Pin,
@@ -33,6 +34,7 @@ import { mouseMask, MOUSE, wheelSteps, lockModes, remoteKey } from "../lib/input
 import { classify, onFailure, reconnectMinutes, type Series } from "../lib/reconnect";
 import { passwordWhy, RESUME_GRACE_MS } from "../lib/login";
 import { errorText, isOn, usePolicy } from "../lib/policy";
+import { useLang } from "../lib/i18n";
 import { buildHosts, emptyStore, label, type Host, type StatusSummary } from "../lib/hosts/model";
 import { uiLang } from "../lib/hosts/health";
 import { HealthDot, HEALTH_LABEL } from "../components/hosts/bits";
@@ -124,6 +126,7 @@ export function Session({ sessionKey, peer, conn, viewOnly = false }: { sessionK
  *  option is switched on for this session (the host then refuses input) and back off when it ends;
  *  a normal session switches a left-over saved view-only off at start. */
 function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; peer: string; viewOnly: boolean }) {
+  const { t } = useLang();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const pipeRef = useRef<VideoPipeline | null>(null);
@@ -844,15 +847,27 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
           <Sep />
           {info && info.displays.length > 1 && (
             <>
-              {info.displays.map((_, i) => (
-                <TB key={i} label={`Display ${i + 1}`} active={i === displayIdx} onClick={() => switchDisplay(i)}>
-                  <span className="text-caption font-semibold">{i + 1}</span>
-                </TB>
-              ))}
+              <div className="no-drag flex items-center gap-0.5 rounded-full bg-white/8 px-1 py-0.5" role="group" aria-label={t("多显示器切换", "Switch display")}>
+                <Monitor size={14} className="mx-1 text-white/60" />
+                {info.displays.map((d, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    aria-label={t(`显示器 ${i + 1}`, `Display ${i + 1}`)}
+                    title={t(`切换到显示器 ${i + 1}（${d.width}×${d.height}）`, `Display ${i + 1} (${d.width}×${d.height})`)}
+                    onClick={() => switchDisplay(i)}
+                    className={`no-drag flex h-7 items-center gap-1 rounded-full px-2.5 text-footnote font-semibold transition ${
+                      i === displayIdx ? "bg-accent text-on-accent" : "text-white/75 hover:bg-white/12 hover:text-white"
+                    }`}
+                  >
+                    <span>{t(`屏 ${i + 1}`, `${i + 1}`)}</span>
+                  </button>
+                ))}
+              </div>
               <Sep />
             </>
           )}
-          <TB label={fit === "fit" ? "Original size" : "Fit to window"} onClick={() => setFit(fit === "fit" ? "original" : "fit")}>
+          <TB label={fit === "fit" ? t("原始尺寸", "Original size") : t("适应窗口", "Fit to window")} onClick={() => setFit(fit === "fit" ? "original" : "fit")}>
             {fit === "fit" ? <Scan size={17} /> : <Expand size={17} />}
           </TB>
           <QualityMenu
@@ -864,7 +879,7 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
               saveSharpen(m);
             }}
           />
-          <TB label="Statistics" active={showStats} onClick={() => setShowStats(!showStats)}>
+          <TB label={t("性能统计", "Statistics")} active={showStats} onClick={() => setShowStats(!showStats)}>
             <Activity size={17} />
           </TB>
           {health && (
@@ -874,7 +889,7 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
           )}
           <Sep />
           {(chatOn || chat.msgs.length > 0) && (
-            <TB label={chat.unread ? `Chat (${chat.unread} unread)` : "Chat"} active={chat.open} onClick={() => setChat((c) => ({ ...c, open: !c.open, unread: 0 }))}>
+            <TB label={chat.unread ? t(`聊天（${chat.unread} 条未读）`, `Chat (${chat.unread} unread)`) : t("聊天", "Chat")} active={chat.open} onClick={() => setChat((c) => ({ ...c, open: !c.open, unread: 0 }))}>
               <MessageSquare size={17} />
               {chat.unread > 0 && (
                 <span data-testid="chat-unread" className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-danger px-1 text-footnote font-semibold leading-none text-on-accent">
@@ -883,12 +898,12 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
               )}
             </TB>
           )}
-          <TB label="Transfer files" onClick={() => act(api.openSession(peer, "file-transfer", key))}>
+          <TB label={t("文件传输", "Transfer files")} onClick={() => act(api.openSession(peer, "file-transfer", key))}>
             <FolderSync size={17} />
           </TB>
           {recMode !== "off" && (
             <TB
-              label={rec.state === "on" ? "Stop recording" : rec.state === "pending" ? "Waiting for the remote user to allow recording" : "Record session"}
+              label={rec.state === "on" ? t("停止录屏", "Stop recording") : rec.state === "pending" ? t("等待对方同意录屏", "Waiting for the remote user to allow recording") : t("录制会话", "Record session")}
               active={rec.state !== "idle"}
               onClick={toggleRecording}
             >
@@ -907,18 +922,18 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
             onAgent={() => (setAsk(null), setAgentOpen(true))}
           />
           <Sep />
-          <TB label={fullscreen ? "Exit full screen" : "Full screen"} onClick={toggleFullscreen}>
+          <TB label={fullscreen ? t("退出全屏", "Exit full screen") : t("全屏显示", "Full screen")} onClick={toggleFullscreen}>
             {fullscreen ? <Minimize size={17} /> : <Maximize size={17} />}
           </TB>
-          <TB label="Minimize" onClick={minimize}>
+          <TB label={t("最小化", "Minimize")} onClick={minimize}>
             <Minus size={17} />
           </TB>
-          <TB label={pinned ? "Unpin toolbar" : "Pin toolbar"} onClick={() => setPinned(!pinned)}>
+          <TB label={pinned ? t("取消固定工具栏", "Unpin toolbar") : t("固定工具栏", "Pin toolbar")} onClick={() => setPinned(!pinned)}>
             {pinned ? <PinOff size={17} /> : <Pin size={17} />}
           </TB>
           <button
-            aria-label="Disconnect"
-            title="Disconnect"
+            aria-label={t("断开连接", "Disconnect")}
+            title={t("断开连接", "Disconnect")}
             onClick={() => act(closeWindow())}
             className="no-drag ml-1 grid h-9 w-9 place-items-center rounded-full bg-danger text-white transition hover:brightness-110"
           >

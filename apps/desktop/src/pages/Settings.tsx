@@ -11,17 +11,18 @@ import { Button, IconButton, Modal, SELECTED, Segmented, TextField, Toggle, useT
 import { useMode } from "../lib/mode";
 import { passwordStrength } from "../lib/security";
 import { recordingsApi, retentionText, uploadText, type RecordingsState } from "../lib/recordings";
+import { useLang, type Lang } from "../lib/i18n";
 
 type Section = "security" | "access" | "recording" | "appearance" | "network" | "diagnostics" | "about";
 
-const NAV: { id: Section; label: string; icon: typeof Shield }[] = [
-  { id: "security", label: "Security", icon: Shield },
-  { id: "access", label: "Unattended access", icon: KeyRound },
-  { id: "recording", label: "Recording", icon: Video },
-  { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "network", label: "Network", icon: Network },
-  { id: "diagnostics", label: "Diagnostics", icon: Activity },
-  { id: "about", label: "About", icon: Info },
+const NAV_ITEMS: { id: Section; zh: string; en: string; icon: typeof Shield }[] = [
+  { id: "security", zh: "安全设置", en: "Security", icon: Shield },
+  { id: "access", zh: "无人值守", en: "Unattended access", icon: KeyRound },
+  { id: "recording", zh: "录屏设置", en: "Recording", icon: Video },
+  { id: "appearance", zh: "外观与语言", en: "Appearance", icon: Palette },
+  { id: "network", zh: "网络设置", en: "Network", icon: Network },
+  { id: "diagnostics", zh: "诊断信息", en: "Diagnostics", icon: Activity },
+  { id: "about", zh: "关于", en: "About", icon: Info },
 ];
 
 /** The Settings dialog's toast, for the option controls inside it. */
@@ -35,7 +36,6 @@ function useOption(key: string, def = "") {
   }, [key, def]);
   const set = (nv: string) => {
     setV(nv);
-    // Refused (policy, disk): say why and show the value that is still in force.
     api.setOption(key, nv === def ? "" : nv).catch((e) => {
       notify(errorText(e));
       api.getOption(key).then((x) => setV(x || def)).catch(() => {});
@@ -45,9 +45,10 @@ function useOption(key: string, def = "") {
 }
 
 function Managed() {
+  const { t } = useLang();
   return (
     <span className="mt-1 inline-flex items-center gap-1 text-footnote text-muted">
-      <Lock size={12} /> Managed by your organisation
+      <Lock size={12} /> {t("由组织策略托管", "Managed by your organisation")}
     </span>
   );
 }
@@ -60,7 +61,7 @@ function Row({ title, desc, feature, children }: { title: string; desc?: string;
   return (
     <div className="flex items-center gap-6 border-b border-hairline py-4 last:border-0">
       <div className="min-w-0 flex-1">
-        <div className="text-callout">{title}</div>
+        <div className="text-callout font-medium text-ink">{title}</div>
         {desc && <div className="mt-0.5 text-caption leading-relaxed text-muted">{desc}</div>}
         {locked && <Managed />}
       </div>
@@ -72,7 +73,6 @@ function Row({ title, desc, feature, children }: { title: string; desc?: string;
 }
 
 function BoolOption({ k, f, title, desc }: { k: string; f: string; title: string; desc?: string }) {
-  // Core options use "N" to disable and empty for the default (enabled).
   const [v, set] = useOption(k, "Y");
   return (
     <Row title={title} desc={desc} feature={f}>
@@ -82,38 +82,49 @@ function BoolOption({ k, f, title, desc }: { k: string; f: string; title: string
 }
 
 function Security() {
+  const { t } = useLang();
   const [approve, setApprove] = useOption("approve-mode", "both");
   return (
     <>
       <div className="flex items-start gap-3 rounded-2xl bg-parchment p-4">
         <Lock size={16} className="mt-0.5 shrink-0 text-ok" />
         <div className="text-caption text-muted">
-          <span className="font-semibold text-ink">End-to-end encryption is always on.</span> Every session is encrypted between the two devices. Connections
-          that cannot be encrypted are refused, and the relay server cannot see your screen, keystrokes or files.
+          <span className="font-semibold text-ink">{t("端到端加密始终开启。", "End-to-end encryption is always on.")}</span>{" "}
+          {t(
+            "每次会话都在两台设备之间端到端加密。无法建立加密的连接将被直接拒绝，中继服务器无法查看您的屏幕、按键或文件。",
+            "Every session is encrypted between the two devices. Connections that cannot be encrypted are refused, and the relay server cannot see your screen, keystrokes or files.",
+          )}
         </div>
       </div>
-      <Row title="How others get in" desc="Choose whether incoming sessions need you to click Accept, a password, or either." feature="security.approve-mode">
+      <Row
+        title={t("接入审批方式", "How others get in")}
+        desc={t("选择外部发起连接时，需要点击接受、输入密码，或两者皆可。", "Choose whether incoming sessions need you to click Accept, a password, or either.")}
+        feature="security.approve-mode"
+      >
         <Segmented
           value={approve as "both" | "click" | "password"}
           onChange={setApprove}
           options={[
-            { value: "both", label: "Either" },
-            { value: "click", label: "Accept only" },
-            { value: "password", label: "Password only" },
+            { value: "both", label: t("两者均可", "Either") },
+            { value: "click", label: t("仅点击接受", "Accept only") },
+            { value: "password", label: t("仅密码验证", "Password only") },
           ]}
         />
       </Row>
-      <BoolOption k="enable-keyboard" f="permission.control" title="Allow control" desc="Remote users can use mouse and keyboard." />
-      <BoolOption k="enable-clipboard" f="permission.clipboard" title="Allow clipboard" />
-      <BoolOption k="enable-file-transfer" f="permission.file-transfer" title="Allow file transfer" />
-      <BoolOption k="enable-audio" f="permission.audio" title="Share audio" />
+      <BoolOption
+        k="enable-keyboard"
+        f="permission.control"
+        title={t("允许远程控制", "Allow control")}
+        desc={t("允许远端控制本机的鼠标和键盘。", "Remote users can use mouse and keyboard.")}
+      />
+      <BoolOption k="enable-clipboard" f="permission.clipboard" title={t("允许剪贴板同步", "Allow clipboard")} />
+      <BoolOption k="enable-file-transfer" f="permission.file-transfer" title={t("允许文件传输", "Allow file transfer")} />
+      <BoolOption k="enable-audio" f="permission.audio" title={t("共享本机音频", "Share audio")} />
       <HealthAgentLine />
     </>
   );
 }
 
-/** Spec 7.3: read-only, only when Tether installed the health monitoring agent on this computer
- *  (the practice removes it the Windows way). Nothing when the backend has no answer. */
 function HealthAgentLine() {
   const [a, setA] = useState<AgentAnswer | null>(null);
   useEffect(() => {
@@ -128,6 +139,7 @@ function HealthAgentLine() {
 }
 
 function Access({ status }: { status: Status | null }) {
+  const { t } = useLang();
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -139,67 +151,86 @@ function Access({ status }: { status: Status | null }) {
   return (
     <>
       <div className="rounded-2xl bg-parchment p-4 text-caption text-muted">
-        Unattended access lets you reach this device any time with a permanent password, without anyone in front of it.
-        {status && !status.installed && " Installing RemotePilot as a service also lets you reach the sign-in screen and administrator prompts."}
+        {t("无人值守访问允许您使用固定密码随时连接本机，无需电脑前有人确认。", "Unattended access lets you reach this device any time with a permanent password, without anyone in front of it.")}
+        {status &&
+          !status.installed &&
+          t(" 将 RemotePilot 安装为系统服务后，还可在锁屏界面及 UAC 管理员提示下进行控制。", " Installing RemotePilot as a service also lets you reach the sign-in screen and administrator prompts.")}
       </div>
       {isOn(eff, "security.permanent-password") ? (
-      <Row title="Permanent password" desc={st.hint} feature="security.permanent-password">
-        <form
-          className="flex w-[280px] flex-col gap-2"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            try {
-              await api.setPermanentPassword(pw);
-              setMsg({ ok: true, text: "Password saved." });
-              setPw("");
-              setPw2("");
-            } catch (err) {
-              setMsg({ ok: false, text: errorText(err) });
-            }
-          }}
-        >
-          <TextField type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="New password" aria-label="New password" className="!h-9" />
-          <TextField
-            type="password"
-            autoComplete="new-password"
-            value={pw2}
-            onChange={(e) => setPw2(e.target.value)}
-            placeholder="Repeat password"
-            aria-label="Repeat password"
-            aria-invalid={!!pw2 && !match}
-            className={`!h-9 ${pw2 && !match ? "!border-danger" : ""}`}
-          />
-          <Button size="sm" variant="primary" type="submit" disabled={!st.ok || !match}>
-            Set password
-          </Button>
-          {msg && <div className={`text-footnote ${msg.ok ? "text-ok" : "text-danger"}`}>{msg.text}</div>}
-        </form>
-      </Row>
+        <Row title={t("固定访问密码", "Permanent password")} desc={st.hint} feature="security.permanent-password">
+          <form
+            className="flex w-[280px] flex-col gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await api.setPermanentPassword(pw);
+                setMsg({ ok: true, text: t("密码已保存。", "Password saved.") });
+                setPw("");
+                setPw2("");
+              } catch (err) {
+                setMsg({ ok: false, text: errorText(err) });
+              }
+            }}
+          >
+            <TextField
+              type="password"
+              autoComplete="new-password"
+              value={pw}
+              onChange={(e) => setPw(e.target.value)}
+              placeholder={t("输入新密码（至少 12 位）", "New password")}
+              aria-label={t("新密码", "New password")}
+              className="!h-9"
+            />
+            <TextField
+              type="password"
+              autoComplete="new-password"
+              value={pw2}
+              onChange={(e) => setPw2(e.target.value)}
+              placeholder={t("再次输入确认密码", "Repeat password")}
+              aria-label={t("确认密码", "Repeat password")}
+              aria-invalid={!!pw2 && !match}
+              className={`!h-9 ${pw2 && !match ? "!border-danger" : ""}`}
+            />
+            <Button size="sm" variant="primary" type="submit" disabled={!st.ok || !match}>
+              {t("保存密码", "Set password")}
+            </Button>
+            {msg && <div className={`text-footnote ${msg.ok ? "text-ok" : "text-danger"}`}>{msg.text}</div>}
+          </form>
+        </Row>
       ) : (
         !isHidden(eff, "security.permanent-password") && (
-          <Row title="Permanent password" desc="Your organisation does not allow a permanent password on this device.">
+          <Row title={t("固定访问密码", "Permanent password")} desc={t("您的组织策略禁止在此设备设置固定密码。", "Your organisation does not allow a permanent password on this device.")}>
             <Managed />
           </Row>
         )
       )}
-      <Row title="Accepted passwords" feature="security.verification-method">
+      <Row title={t("允许的密码类型", "Accepted passwords")} feature="security.verification-method">
         <Segmented
           value={verify as "both" | "use-temporary-password" | "use-permanent-password"}
           onChange={setVerify}
           options={[
-            { value: "both", label: "Both" },
-            { value: "use-temporary-password", label: "One-time" },
-            { value: "use-permanent-password", label: "Permanent" },
+            { value: "both", label: t("两者均可", "Both") },
+            { value: "use-temporary-password", label: t("仅临时密码", "One-time") },
+            { value: "use-permanent-password", label: t("仅固定密码", "Permanent") },
           ]}
         />
       </Row>
       <TwoFactor />
       {status && !status.installed && isOn(eff, "security.unattended") && (
-        <Row title="Install as service" desc="Starts with the computer and stays reachable when nobody is logged in. Requires administrator rights." feature="security.unattended">
+        <Row
+          title={t("安装为系统服务", "Install as service")}
+          desc={t("随系统开机自启，无人登录时也可访问。需要管理员权限。", "Starts with the computer and stays reachable when nobody is logged in. Requires administrator rights.")}
+          feature="security.unattended"
+        >
           <div className="flex flex-col items-end gap-1">
-            {/* On success Tether restarts with the service; the call only returns on failure or cancel. */}
-            <Button size="sm" onClick={() => { setSvcErr(null); api.installService().catch((e) => setSvcErr(errorText(e))); }}>
-              Install
+            <Button
+              size="sm"
+              onClick={() => {
+                setSvcErr(null);
+                api.installService().catch((e) => setSvcErr(errorText(e)));
+              }}
+            >
+              {t("安装服务", "Install")}
             </Button>
             {svcErr && <div className="text-footnote text-danger">{svcErr}</div>}
           </div>
@@ -216,11 +247,11 @@ function Qr({ text, size = 168 }: { text: string; size?: number }) {
     q.make();
     return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
   }, [text]);
-  // SVG is generated locally from our own otpauth URI, not from untrusted input.
   return <div style={{ width: size, height: size }} className="overflow-hidden rounded-md bg-white p-1" dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 function TwoFactor() {
+  const { t } = useLang();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [uri, setUri] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -231,29 +262,35 @@ function TwoFactor() {
   }, []);
   const secret = uri ? new URLSearchParams(uri.split("?")[1] ?? "").get("secret") : null;
   return (
-    <Row title="Two-factor authentication" desc="Incoming sessions also need a 6-digit code from an authenticator app.">
+    <Row
+      title={t("双因素认证 (2FA)", "Two-factor authentication")}
+      desc={t("接入会话除密码外，还需身份验证器 App 生成的 6 位动态验证码。", "Incoming sessions also need a 6-digit code from an authenticator app.")}
+    >
       {enabled ? (
         <div className="flex flex-col items-end gap-1">
           {ask ? (
             <div className="flex items-center gap-2">
-              <span className="text-footnote text-muted">Turn off two-factor authentication?</span>
+              <span className="text-footnote text-muted">{t("确认关闭双因素认证？", "Turn off two-factor authentication?")}</span>
               <Button size="sm" variant="ghost" onClick={() => setAsk(false)}>
-                Cancel
+                {t("取消", "Cancel")}
               </Button>
               <Button
                 size="sm"
                 variant="danger"
                 onClick={() => {
                   setAsk(false);
-                  api.tfaDisable().then(() => (setEnabled(false), setErr(null)), (e) => setErr(errorText(e)));
+                  api.tfaDisable().then(
+                    () => (setEnabled(false), setErr(null)),
+                    (e) => setErr(errorText(e)),
+                  );
                 }}
               >
-                Turn off
+                {t("关闭", "Turn off")}
               </Button>
             </div>
           ) : (
             <Button size="sm" variant="danger" onClick={() => setAsk(true)}>
-              Turn off
+              {t("关闭", "Turn off")}
             </Button>
           )}
           {err && <div className="text-footnote text-danger">{err}</div>}
@@ -276,7 +313,8 @@ function TwoFactor() {
           <Qr text={uri} />
           {secret && (
             <div className="text-footnote text-muted">
-              Or enter the key <span className="select-all font-mono text-ink">{secret}</span>
+              {t("或手动输入密钥：", "Or enter the key ")}
+              <span className="select-all font-mono text-ink">{secret}</span>
             </div>
           )}
           <TextField
@@ -285,24 +323,34 @@ function TwoFactor() {
             maxLength={6}
             value={code}
             onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, ""))}
-            placeholder="6-digit code"
-            aria-label="Authenticator code"
+            placeholder={t("6 位验证码", "6-digit code")}
+            aria-label={t("验证码", "Authenticator code")}
             className="!h-9 font-mono tracking-[0.3em]"
           />
           {err && <div className="text-footnote text-danger">{err}</div>}
           <div className="flex gap-2">
             <Button size="sm" type="button" onClick={() => setUri(null)}>
-              Cancel
+              {t("取消", "Cancel")}
             </Button>
             <Button size="sm" variant="primary" type="submit" disabled={code.length !== 6}>
-              Verify and turn on
+              {t("验证并开启", "Verify and turn on")}
             </Button>
           </div>
         </form>
       ) : (
         <div className="flex flex-col items-end gap-1">
-          <Button size="sm" variant="secondary" disabled={enabled === null} onClick={() => api.tfaBegin().then((u) => (setErr(null), setUri(u)), (e) => setErr(errorText(e)))}>
-            Set up
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={enabled === null}
+            onClick={() =>
+              api.tfaBegin().then(
+                (u) => (setErr(null), setUri(u)),
+                (e) => setErr(errorText(e)),
+              )
+            }
+          >
+            {t("配置 2FA", "Set up")}
           </Button>
           {err && <div className="text-footnote text-danger">{err}</div>}
         </div>
@@ -312,16 +360,21 @@ function TwoFactor() {
 }
 
 function HomeView() {
+  const { t } = useLang();
   const m = useMode();
   if (m.policy === "off") return null;
   return (
-    <Row title="Home view" desc="Advanced shows all your hosts with search, tags, saved searches and sessions instead of the ID box and recent cards." feature="ui.advanced">
+    <Row
+      title={t("主界面模式", "Home view")}
+      desc={t("高级模式展示全部托管主机，支持标签筛选、分组搜索与批量操作。", "Advanced shows all your hosts with search, tags, saved searches and sessions instead of the ID box and recent cards.")}
+      feature="ui.advanced"
+    >
       <Segmented
         value={m.mode}
         onChange={(v) => m.set(v)}
         options={[
-          { value: "simple", label: "Simple" },
-          { value: "advanced", label: "Advanced" },
+          { value: "simple", label: t("标准模式", "Simple") },
+          { value: "advanced", label: t("高级列表", "Advanced") },
         ]}
       />
     </Row>
@@ -329,38 +382,50 @@ function HomeView() {
 }
 
 function Appearance() {
+  const { lang, setLang, t } = useLang();
   const [theme, setTheme] = useState<ThemePref>(getThemePref());
   return (
     <>
-    <HomeView />
-    <Row title="Theme">
-      <div className="flex gap-2">
-        {(
-          [
-            ["system", "System", Monitor],
-            ["light", "Light", Sun],
-            ["dark", "Dark", Moon],
-          ] as const
-        ).map(([v, label, Icon]) => (
-          <button
-            key={v}
-            onClick={() => {
-              setTheme(v);
-              setThemePref(v);
-            }}
-            className={`flex w-24 flex-col items-center gap-2 rounded-xl border p-3 text-caption transition ${theme === v ? "border-accent text-ink" : "border-hairline text-muted hover:text-ink"}`}
-          >
-            <Icon size={18} />
-            {label}
-          </button>
-        ))}
-      </div>
-    </Row>
+      <Row title={t("界面语言", "Language")} desc={t("默认使用简体中文，切换后立即生效。", "Defaults to Simplified Chinese; takes effect immediately.")}>
+        <Segmented<Lang>
+          value={lang}
+          onChange={setLang}
+          options={[
+            { value: "zh-CN", label: "简体中文" },
+            { value: "en", label: "English" },
+          ]}
+        />
+      </Row>
+      <HomeView />
+      <Row title={t("主题外观", "Theme")}>
+        <div className="flex gap-2">
+          {(
+            [
+              ["system", t("跟随系统", "System"), Monitor],
+              ["light", t("浅色", "Light"), Sun],
+              ["dark", t("深色", "Dark"), Moon],
+            ] as const
+          ).map(([v, label, Icon]) => (
+            <button
+              key={v}
+              onClick={() => {
+                setTheme(v);
+                setThemePref(v);
+              }}
+              className={`flex w-24 flex-col items-center gap-2 rounded-xl border p-3 text-caption transition ${theme === v ? "border-accent bg-accent/8 text-ink" : "border-hairline text-muted hover:text-ink"}`}
+            >
+              <Icon size={18} />
+              {label}
+            </button>
+          ))}
+        </div>
+      </Row>
     </>
   );
 }
 
 function NetworkSection() {
+  const { t } = useLang();
   const [server, setServer] = useOption("custom-rendezvous-server");
   const [relay, setRelay] = useOption("relay-server");
   const [key, setKey] = useOption("key");
@@ -384,7 +449,7 @@ function NetworkSection() {
   return (
     <>
       <div className="rounded-2xl bg-parchment p-4 text-caption leading-relaxed text-muted">
-        RemotePilot uses your organisation's built-in server. Override it only if your administrator asked you to.
+        {t("RemotePilot 默认连接内置自有服务器。仅在管理员明确要求时覆盖以下配置。", "RemotePilot uses your organisation's built-in server. Override it only if your administrator asked you to.")}
         {!allowed && (
           <div>
             <Managed />
@@ -392,14 +457,14 @@ function NetworkSection() {
         )}
       </div>
       <div className="mt-4 space-y-3">
-        {field("ID server", "server", "built-in")}
-        {field("Relay server", "relay", "same as ID server")}
-        {field("Public key", "key", "built-in")}
+        {field(t("ID 会合服务器", "ID server"), "server", t("内置默认", "built-in"))}
+        {field(t("中继服务器", "Relay server"), "relay", t("同 ID 服务器", "same as ID server"))}
+        {field(t("服务器公钥", "Public key"), "key", t("内置默认", "built-in"))}
       </div>
       <div className="mt-4 flex justify-end gap-2">
         {draft && (
           <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>
-            Discard
+            {t("放弃修改", "Discard")}
           </Button>
         )}
         <Button
@@ -413,20 +478,15 @@ function NetworkSection() {
             setDraft(null);
           }}
         >
-          Apply
+          {t("应用", "Apply")}
         </Button>
       </div>
     </>
   );
 }
 
-const MODE: Record<string, string> = {
-  off: "Off. Your organisation does not allow recording sessions.",
-  "on-request": "When you click the camera button in a session's toolbar.",
-  always: "Every session, from the start.",
-};
-
 function RecordingSection() {
+  const { t } = useLang();
   const eff = usePolicy();
   const [st, setSt] = useState<RecordingsState | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -436,64 +496,75 @@ function RecordingSection() {
   }, []);
   const act = (p: Promise<unknown>) => p.then(load).catch((e) => setErr(errorText(e)));
   const v = (k: string) => eff?.values[k] ?? "";
+  const MODE: Record<string, string> = {
+    off: t("已关闭。您的组织不允许录制会话。", "Off. Your organisation does not allow recording sessions."),
+    "on-request": t("在会话工具栏点击录制按钮时按需录制。", "When you click the camera button in a session's toolbar."),
+    always: t("每次会话开始时自动请求录制。", "Every session, from the start."),
+  };
   return (
     <>
       <div className="rounded-2xl bg-parchment p-4 text-caption leading-relaxed text-muted">
-        Recordings are standard video files (WebM or MP4) saved on this computer; any video player opens them. The other person is always asked
-        first and sees that the session is recorded. Your recordings are listed on the main window.
+        {t(
+          "录屏文件以标准视频格式（WebM 或 MP4）保存在本地。录制前始终会征得对方同意并向对方显示录制状态。",
+          "Recordings are standard video files (WebM or MP4) saved on this computer; any video player opens them. The other person is always asked first and sees that the session is recorded.",
+        )}
       </div>
       <div className="border-b border-hairline py-4">
         <div className="flex items-center gap-6">
           <div className="min-w-0 flex-1">
-            <div className="text-callout">Recording folder</div>
+            <div className="text-callout font-medium">{t("录屏保存目录", "Recording folder")}</div>
             <div data-testid="recording-folder" className="mt-1 break-all font-mono text-caption text-ink-80">
               {st?.folder ?? "…"}
             </div>
-            {st?.locked ? <Managed /> : st?.custom && <div className="mt-0.5 text-footnote text-muted">Chosen by you</div>}
+            {st?.locked ? <Managed /> : st?.custom && <div className="mt-0.5 text-footnote text-muted">{t("用户自定义路径", "Chosen by you")}</div>}
           </div>
           <div className="flex shrink-0 gap-2">
             {st && !st.locked && st.custom && (
               <Button size="sm" variant="ghost" onClick={() => act(recordingsApi.resetFolder())}>
-                Use default
+                {t("恢复默认", "Use default")}
               </Button>
             )}
             {st && !st.locked && (
               <Button size="sm" onClick={() => act(recordingsApi.pickFolder())}>
-                Change…
+                {t("更改…", "Change…")}
               </Button>
             )}
             <Button size="sm" onClick={() => act(recordingsApi.openFolder())}>
-              Open folder
+              {t("打开目录", "Open folder")}
             </Button>
           </div>
         </div>
         {err && <div className="mt-2 text-footnote text-danger">{err}</div>}
       </div>
-      <Row title="Record" desc={MODE[v("recording.mode")] ?? v("recording.mode")} feature="recording.mode">
+      <Row title={t("录制模式", "Record")} desc={MODE[v("recording.mode")] ?? v("recording.mode")} feature="recording.mode">
         {null}
       </Row>
-      <Row title="Upload" desc={uploadText(v("recording.upload"), v("recording.upload-target"), v("recording.keep-local") !== "N")} feature="recording.upload">
+      <Row title={t("自动上传", "Upload")} desc={uploadText(v("recording.upload"), v("recording.upload-target"), v("recording.keep-local") !== "N")} feature="recording.upload">
         {null}
       </Row>
-      <Row title="Keep recordings" desc={retentionText(v("recording.max-days"))} feature="recording.max-days">
+      <Row title={t("保留期限", "Keep recordings")} desc={retentionText(v("recording.max-days"))} feature="recording.max-days">
         {null}
       </Row>
-      <p className="mt-3 text-footnote text-muted">Recording mode, upload and retention are set by your organisation's policy.</p>
+      <p className="mt-3 text-footnote text-muted">
+        {t("录屏模式、上传及保留周期由组织策略统一控制。", "Recording mode, upload and retention are set by your organisation's policy.")}
+      </p>
     </>
   );
 }
 
 function About({ status }: { status: Status | null }) {
+  const { t } = useLang();
   const eff = usePolicy();
   const [up, setUp] = useState<UpdateStatus | string | null>(null);
   return (
     <div className="space-y-3 text-caption leading-relaxed text-muted">
       <div>
-        <span className="text-ink font-semibold">RemotePilot</span> {status?.version ?? ""}
+        <span className="font-semibold text-ink">RemotePilot</span> {status?.version ?? ""}
       </div>
       {eff && (
         <div>
-          Policy {eff.serial ? `serial ${eff.serial}` : "defaults"}
+          {t("策略状态：", "Policy ")}
+          {eff.serial ? `serial ${eff.serial}` : t("默认", "defaults")}
           {eff.group ? `, group ${eff.group}` : ""} · {eff.sources.join(", ")}
         </div>
       )}
@@ -501,49 +572,58 @@ function About({ status }: { status: Status | null }) {
         <Button
           size="sm"
           onClick={() => {
-            setUp("Checking…");
+            setUp(t("正在检查更新…", "Checking…"));
             updateApi.check().then(setUp).catch((e) => setUp(errorText(e)));
           }}
         >
-          Check for updates
+          {t("检查更新", "Check for updates")}
         </Button>
         {up && <span className={typeof up !== "string" && up.stale ? "text-warn" : ""}>{typeof up === "string" ? up : updateLine(up)}</span>}
       </div>
-      <p>Fast, private remote desktop software. Derived from the open-source Tether project and built on the RustDesk open-source core.</p>
       <p>
-        Licensed under the GNU Affero General Public License v3 (AGPL-3.0). Complete corresponding source code, including modifications, is available
-        from the RemotePilot repository (github.com/Berry-Blog/RemotePilot).
+        {t(
+          "快速、私密的自主品牌远程桌面软件。基于开源项目 Tether 衍生开发，底层采用 RustDesk 开源核心。",
+          "Fast, private remote desktop software. Derived from the open-source Tether project and built on the RustDesk open-source core.",
+        )}
+      </p>
+      <p>
+        {t(
+          "本软件依据 GNU Affero 通用公共许可证第 3 版（AGPL-3.0）发布。完整对应源代码（含衍生修改）可从 RemotePilot 项目仓库获取：github.com/Berry-Blog/RemotePilot。",
+          "Licensed under the GNU Affero General Public License v3 (AGPL-3.0). Complete corresponding source code, including modifications, is available from the RemotePilot repository (github.com/Berry-Blog/RemotePilot).",
+        )}
       </p>
     </div>
   );
 }
 
 export function Settings({ onClose, status }: { onClose: () => void; status: Status | null }) {
+  const { lang, t } = useLang();
   const [sec, setSec] = useState<Section>("security");
   const eff = usePolicy();
-  const nav = NAV.filter((n) => n.id !== "diagnostics" || isOn(eff, "diagnostics.page"));
+  const nav = NAV_ITEMS.filter((n) => n.id !== "diagnostics" || isOn(eff, "diagnostics.page"));
   const toast = useToast();
+  const current = NAV_ITEMS.find((n) => n.id === sec)!;
   return (
-    <Modal label="Settings" onClose={onClose} width="min(860px,94vw)" className="flex h-[min(600px,92vh)] overflow-hidden rounded-2xl">
+    <Modal label={t("设置中心", "Settings")} onClose={onClose} width="min(860px,94vw)" className="flex h-[min(600px,92vh)] overflow-hidden rounded-2xl">
       <Notify.Provider value={toast.show}>
         <nav className="flex w-56 shrink-0 flex-col gap-0.5 border-r border-hairline bg-parchment p-3">
-          <div className="px-3 pb-3 pt-2 text-callout font-semibold">Settings</div>
-          {nav.map(({ id, label, icon: Icon }) => (
+          <div className="px-3 pb-3 pt-2 text-callout font-semibold text-ink">{t("设置中心", "Settings")}</div>
+          {nav.map(({ id, zh, en, icon: Icon }) => (
             <button
               key={id}
               onClick={() => setSec(id)}
               aria-current={sec === id || undefined}
-              className={`flex items-center gap-2.5 h-9 rounded-md px-3 text-left text-caption transition ${sec === id ? SELECTED : "text-muted hover:bg-tile-2 hover:text-ink"}`}
+              className={`flex h-9 items-center gap-2.5 rounded-lg px-3 text-left text-caption transition ${sec === id ? SELECTED : "text-muted hover:bg-tile-2 hover:text-ink"}`}
             >
               <Icon size={16} />
-              {label}
+              {lang === "zh-CN" ? zh : en}
             </button>
           ))}
         </nav>
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex items-center justify-between px-7 pb-2 pt-5">
-            <h2 className="text-title font-semibold">{NAV.find((n) => n.id === sec)!.label}</h2>
-            <IconButton label="Close settings" onClick={onClose}>
+            <h2 className="text-title font-semibold text-ink">{lang === "zh-CN" ? current.zh : current.en}</h2>
+            <IconButton label={t("关闭设置", "Close settings")} onClick={onClose}>
               <X size={18} />
             </IconButton>
           </div>

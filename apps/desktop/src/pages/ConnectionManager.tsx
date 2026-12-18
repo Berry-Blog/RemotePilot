@@ -4,6 +4,7 @@ import { formatId, invoke, subscribe } from "../lib/ipc";
 import { Button, Logo, Modal, Segmented, StatusDot, TitleBar, Toggle, useToast } from "../components/ui";
 import { errorText, isOn, usePolicy } from "../lib/policy";
 import { agentLine, cmAdd, cmEmpty, cmNote, cmRemove, cmShow, requestText, type CmClient, type CmState } from "../lib/cm";
+import { useLang } from "../lib/i18n";
 
 /** The core's `Client` (ui_cm_interface.rs), as sent with `add_connection`. */
 interface Client extends CmClient {
@@ -36,6 +37,7 @@ function useElapsed(since: number) {
 }
 
 export function ConnectionManager() {
+  const { t } = useLang();
   const [cm, setCm] = useState<CmState<Client>>(cmEmpty);
   const { clients, active } = cm;
   const setClients = (f: (cs: Client[]) => Client[]) => setCm((s) => ({ ...s, clients: f(s.clients) }));
@@ -91,7 +93,7 @@ export function ConnectionManager() {
           <Logo size={20} />
           <span className="text-caption font-semibold">RemotePilot</span>
         </TitleBar>
-        <div className="grid flex-1 place-items-center text-caption text-muted">No active connections</div>
+        <div className="grid flex-1 place-items-center text-caption text-muted">{t("当前无活动连接", "No active connections")}</div>
       </div>
     );
   }
@@ -99,7 +101,7 @@ export function ConnectionManager() {
     <div className="flex h-full flex-col">
       <TitleBar>
         <Logo size={20} />
-        <span className="text-caption font-semibold">{c?.authorized ? "Session active" : "Incoming connection"}</span>
+        <span className="text-caption font-semibold">{c?.authorized ? t("远程会话进行中", "Session active") : t("收到远程连接请求", "Incoming connection")}</span>
       </TitleBar>
       {(clients.length > 1 || !c) && (
         <div className="flex gap-1 overflow-x-auto px-3 pb-2">

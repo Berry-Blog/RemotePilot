@@ -2,6 +2,7 @@ import React, { Suspense, useEffect } from "react";
 import ReactDOM from "react-dom/client";
 import "./styles.css";
 import { applyTheme } from "./lib/theme";
+import { initLang } from "./lib/i18n";
 import { Home } from "./pages/Home";
 import { Session } from "./pages/Session";
 import { ConnectionManager } from "./pages/ConnectionManager";
@@ -52,6 +53,7 @@ function Main() {
 }
 
 applyTheme();
+initLang();
 
 function route() {
   const hash = window.location.hash.replace(/^#/, "") || "/";
