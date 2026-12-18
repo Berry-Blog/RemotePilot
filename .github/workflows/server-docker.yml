@@ -1,0 +1,83 @@
+name: server-docker
+
+on:
+  push:
+    branches: [main, develop, feature/server-infra]
+    paths:
+      - "server/**"
+      - "patches/rustdesk-server*.patch"
+      - "crates/tether-trust/**"
+      - "deploy/remotepilot/Dockerfile.api"
+      - ".github/workflows/server-docker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute lowercase GHCR owner
+        id: meta
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          echo "owner=${OWNER}" >> "$GITHUB_OUTPUT"
+          echo "sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch pinned rustdesk-server and apply patches
+        run: |
+          set -euo pipefail
+          git -c core.autocrlf=false clone --depth 1 --branch 1.1.16 --recurse-submodules --shallow-submodules \
+            https://github.com/rustdesk/rustdesk-server.git vendor/rustdesk-server
+          HEAD_COMMIT=$(git -C vendor/rustdesk-server rev-parse HEAD)
+          EXPECTED="73523b31cfd25d77dee862e6fc9f5e1fb5e485ef"
+          if [ "$HEAD_COMMIT" != "$EXPECTED" ]; then
+            echo "Unexpected rustdesk-server commit: $HEAD_COMMIT (expected $EXPECTED)" >&2
+            exit 1
+          fi
+          git -C vendor/rustdesk-server apply --ignore-whitespace "$PWD/patches/rustdesk-server.patch"
+          git -C vendor/rustdesk-server/libs/hbb_common apply --ignore-whitespace "$PWD/patches/rustdesk-server-hbb_common.patch"
+          rm -rf vendor/rustdesk-server/patched
+          cp -r server/patched vendor/rustdesk-server/patched
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push remotepilot-relay (hbbs + hbbr)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/remotepilot-relay:latest
+            ghcr.io/${{ steps.meta.outputs.owner }}/remotepilot-relay:sha-${{ steps.meta.outputs.sha }}
+          cache-from: type=gha,scope=relay
+          cache-to: type=gha,mode=max,scope=relay
+
+      - name: Build and push remotepilot-api (tether-api)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/remotepilot/Dockerfile.api
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/remotepilot-api:latest
+            ghcr.io/${{ steps.meta.outputs.owner }}/remotepilot-api:sha-${{ steps.meta.outputs.sha }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
