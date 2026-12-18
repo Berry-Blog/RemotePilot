@@ -2,7 +2,9 @@
 # RemotePilot 德国 VPS 一键部署脚本（方式 B，极简运行目录版）
 # 用法（在克隆的源码仓库根目录执行）：
 #   sudo bash deploy/remotepilot/install-vps.sh <您的域名> [ADMIN_PUB_KEY] [部署目录]
-# 已有 Lucky / Nginx 占用 443 端口时，加 NO_CADDY=1 仅部署 3 个后端容器：
+# 已有 Lucky 占用 443 端口时（推荐办法 B）：加 LUCKY_PORT=21180，Lucky 只需配 1 条反代指向 127.0.0.1:21180
+#   sudo LUCKY_PORT=21180 bash deploy/remotepilot/install-vps.sh <您的域名>
+# 已有 Nginx 自行做全部路径分流时，加 NO_CADDY=1 仅部署 3 个后端容器：
 #   sudo NO_CADDY=1 bash deploy/remotepilot/install-vps.sh <您的域名>
 # 默认部署目录：/docker/remotePilot
 set -euo pipefail
@@ -11,6 +13,7 @@ DOMAIN="${1:-}"
 ADMIN_PUB_KEY="${2:-}"
 TARGET_DIR="${3:-/docker/remotePilot}"
 NO_CADDY="${NO_CADDY:-0}"
+LUCKY_PORT="${LUCKY_PORT:-}"
 
 if [ -z "$DOMAIN" ]; then
   echo "用法: sudo bash deploy/remotepilot/install-vps.sh <您的域名> [ADMIN_PUB_KEY] [部署目录(默认 /docker/remotePilot)]" >&2
@@ -74,7 +77,11 @@ install -d -m 0700 -o 65532 -g 65532 "$TARGET_DIR/data/relay"
 install -d -m 0750 -o 65532 -g 65532 "$TARGET_DIR/data/api"
 if [ "$NO_CADDY" != "1" ]; then
   install -d -m 0755 "$TARGET_DIR/data/caddy_data" "$TARGET_DIR/data/caddy_config"
-  cp "$SRC_DEPLOY/Caddyfile" "$TARGET_DIR/Caddyfile"
+  if [ -n "$LUCKY_PORT" ]; then
+    cp "$SRC_DEPLOY/Caddyfile.lucky" "$TARGET_DIR/Caddyfile"
+  else
+    cp "$SRC_DEPLOY/Caddyfile" "$TARGET_DIR/Caddyfile"
+  fi
 fi
 cp "$SRC_DEPLOY/verify-vps.sh" "$TARGET_DIR/verify.sh"
 chmod +x "$TARGET_DIR/verify.sh"
@@ -172,6 +179,7 @@ TURN=1
 TURN_MAX_ALLOCATIONS=64
 TURN_MAX_ALLOCATIONS_PER_IP=16
 TURN_BANDWIDTH_MBPS=32
+${LUCKY_PORT:+LUCKY_PORT=${LUCKY_PORT}}
 EOF
 chmod 0640 "$TARGET_DIR/server.env"
 
