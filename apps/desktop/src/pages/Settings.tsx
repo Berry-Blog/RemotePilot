@@ -386,6 +386,8 @@ function DisplaySection() {
   const { t } = useLang();
   const [quality, setQuality] = useOption("image-quality", "balanced");
   const [codec, setCodec] = useOption("codec-preference", "auto");
+  const [fps, setFps] = useOption("custom-fps", "60");
+  const [i444, setI444] = useOption("i444", "");
   return (
     <>
       <div className="rounded-2xl bg-parchment p-4 text-caption leading-relaxed text-muted">
@@ -409,6 +411,27 @@ function DisplaySection() {
             { value: "low", label: t("流畅优先", "Fast") },
           ]}
         />
+      </Row>
+      <Row
+        title={t("帧率上限 (FPS / Hz)", "Frame rate ceiling (FPS)")}
+        desc={t("局域网直连且显示器支持高刷时可选 90 / 120 FPS；日常办公推荐 60 FPS，弱网推荐 30 FPS。", "Pick 90 / 120 FPS on high-refresh LAN links; 60 FPS for daily work, 30 FPS for slow links.")}
+      >
+        <Segmented
+          value={(["30", "60", "90", "120"].includes(fps) ? fps : "60") as "30" | "60" | "90" | "120"}
+          onChange={setFps}
+          options={[
+            { value: "30", label: "30 Hz" },
+            { value: "60", label: "60 Hz" },
+            { value: "90", label: "90 Hz" },
+            { value: "120", label: "120 Hz" },
+          ]}
+        />
+      </Row>
+      <Row
+        title={t("真彩清晰文字模式 (YUV 4:4:4)", "True-color crisp text (YUV 4:4:4)")}
+        desc={t("关闭色度压缩，显著改善远程中文字体、文档与代码边缘发虚问题（建议搭配全屏 1:1 显示；会略微增加带宽占用）。", "Disables 4:2:0 chroma subsampling for razor-sharp text edges (uses slightly more bandwidth).")}
+      >
+        <Toggle label={t("真彩清晰文字模式 (YUV 4:4:4)", "True-color crisp text (YUV 4:4:4)")} checked={i444 === "Y"} onChange={(on) => setI444(on ? "Y" : "")} />
       </Row>
       <Row
         title={t("视频编码偏好", "Video codec preference")}

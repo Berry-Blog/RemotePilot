@@ -180,7 +180,25 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
   const elevRequested = useRef(false);
   const [imageQuality, setImageQuality] = useState("balanced");
   const [codecPref, setCodecPref] = useState("auto");
+  const [fpsCap, setFpsCap] = useState(60);
+  const [i444, setI444] = useState(false);
   const [sharpen, setSharpenState] = useState<SharpenMode>(loadSharpen);
+  useEffect(() => {
+    invoke<string>("get_option", { key: "custom-fps" })
+      .then((v) => {
+        const n = parseInt(v, 10);
+        if (n >= 15 && n <= 120) setFpsCap(n);
+      })
+      .catch(() => {});
+    invoke<string>("get_option", { key: "i444" })
+      .then((v) => setI444(v === "Y"))
+      .catch(() => {});
+    invoke<string>("get_option", { key: "codec-preference" })
+      .then((v) => {
+        if (v) setCodecPref(v);
+      })
+      .catch(() => {});
+  }, []);
   // WebGL unavailable or its context lost: draw with the 2D canvas for the rest of this window.
   const [glFailed, setGlFailed] = useState(false);
   const useGl = sharpen !== "off" && !glFailed;
@@ -910,6 +928,22 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
           <QualityMenu
             value={imageQuality}
             onChange={setQ}
+            fps={fpsCap}
+            onFps={(f) => {
+              setFpsCap(f);
+              invoke("session_fps", { key, fps: f }).then(
+                () => toast.show(t(`帧率上限已调整为 ${f} FPS`, `Frame rate ceiling: ${f} FPS`)),
+                () => {},
+              );
+            }}
+            i444={i444}
+            onI444={(on) => {
+              setI444(on);
+              invoke("session_i444", { key, enable: on }).then(
+                () => toast.show(on ? t("已开启 4:4:4 真彩清晰文字模式", "True-color 4:4:4 mode enabled") : t("已关闭 4:4:4 模式（恢复 4:2:0）", "True-color 4:4:4 mode disabled")),
+                () => {},
+              );
+            }}
             codec={codecPref}
             onCodec={(c) => {
               setCodecPref(c);
@@ -1016,7 +1050,7 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
                   `解码耗时: ${vstats ? `${vstats.decodeMs} ms` : "–"}`,
                   `渲染耗时: ${vstats ? `${vstats.renderMs} ms (锐化: ${vstats.sharpen})` : "–"}`,
                   `卡顿/丢帧: ${vstats ? `最大间隔 ${vstats.maxGapMs} ms · 关键帧请求 ${vstats.keyRequests} · 丢帧 ${vstats.dropped}` : "–"}`,
-                  `视频编码: ${vstats?.codec || quality.codec || "–"} (偏好: ${codecPref})`,
+                  `视频编码: ${vstats?.codec || quality.codec || "–"} (偏好: ${codecPref} · 上限 ${fpsCap}Hz · 4:4:4 ${i444 ? "开" : "关"})`,
                   `目标码率: ${quality.target_bitrate ? `${(quality.target_bitrate / 1000).toFixed(1)} Mbps` : "–"}`,
                   `传输速率: ${quality.speed ?? "–"}`,
                   `分辨率: ${vstats?.width ? `${vstats.width}×${vstats.height} (编码 ${vstats.coded})` : "–"}`,
@@ -1254,9 +1288,15 @@ const CODEC_PREFS = [
   { value: "av1", zh: "AV1", en: "AV1" },
 ] as const;
 
+const FPS_CAPS = [30, 60, 90, 120] as const;
+
 function QualityMenu({
   value,
   onChange,
+  fps,
+  onFps,
+  i444,
+  onI444,
   codec,
   onCodec,
   sharpen,
@@ -1264,6 +1304,10 @@ function QualityMenu({
 }: {
   value: string;
   onChange: (v: string) => void;
+  fps: number;
+  onFps: (f: number) => void;
+  i444: boolean;
+  onI444: (on: boolean) => void;
   codec: string;
   onCodec: (c: string) => void;
   sharpen: SharpenMode;
@@ -1280,7 +1324,7 @@ function QualityMenu({
   return (
     <div className="no-drag relative">
       <button
-        title={t("画面质量与编码", "Image quality & codec")}
+        title={t("画面质量、帧率与编码", "Image quality, FPS & codec")}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         className="flex h-9 items-center gap-1.5 rounded-full px-3 text-caption text-white/75 transition hover:bg-white/10 hover:text-white"
@@ -1307,7 +1351,36 @@ function QualityMenu({
             </button>
             );
           })}
-          <div className="mx-3 mb-1 mt-2 border-t border-white/10 pt-2 text-footnote text-white/50">{t("视频编码（支持 NVENC 硬编）", "Video codec")}</div>
+          <div className="mx-3 mb-1 mt-2 border-t border-white/10 pt-2 text-footnote text-white/50">{t("帧率上限 (FPS / Hz)", "Frame rate ceiling")}</div>
+          <div className="grid grid-cols-4 gap-1 px-2 pb-1" role="radiogroup" aria-label={t("帧率上限", "Frame rate ceiling")}>
+            {FPS_CAPS.map((f) => (
+              <button
+                key={f}
+                role="radio"
+                aria-checked={f === fps}
+                onClick={() => onFps(f)}
+                className={`rounded-lg px-1 py-1.5 text-footnote transition hover:bg-white/10 ${f === fps ? "bg-accent text-on-accent" : "text-white/70"}`}
+              >
+                {f}Hz
+              </button>
+            ))}
+          </div>
+          <div className="mx-3 mt-1.5 flex items-center justify-between border-t border-white/10 py-2">
+            <div>
+              <div className="text-caption text-white/90">{t("4:4:4 真彩清晰文字", "4:4:4 Crisp Text")}</div>
+              <div className="text-[11px] text-white/45">{t("无损色度，字体更锐利", "Full chroma, sharper fonts")}</div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={i444}
+              onClick={() => onI444(!i444)}
+              className={`relative h-5 w-9 shrink-0 rounded-full transition ${i444 ? "bg-accent" : "bg-white/20"}`}
+            >
+              <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${i444 ? "left-4" : "left-0.5"}`} />
+            </button>
+          </div>
+          <div className="mx-3 mb-1 border-t border-white/10 pt-2 text-footnote text-white/50">{t("视频编码（支持 NVENC 硬编）", "Video codec")}</div>
           <div className="grid grid-cols-5 gap-1 px-2 pb-1" role="radiogroup" aria-label={t("视频编码", "Video codec")}>
             {CODEC_PREFS.map((c) => (
               <button
