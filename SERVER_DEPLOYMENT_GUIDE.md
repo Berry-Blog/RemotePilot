@@ -34,29 +34,23 @@
 
 ## 3. 第二步：在德国 VPS 一键部署四件套（方式 B）
 
-登录您的德国 VPS 终端，拉取本仓库代码后执行一键部署脚本：
+登录您的德国 VPS 终端，临时克隆源码并执行一键部署脚本（默认自动安装到干净的 **`/docker/remotePilot`** 目录，构建完后可删除临时源码目录）：
 
 ```bash
-git clone https://github.com/Berry-Blog/RemotePilot.git
-cd RemotePilot
-git checkout feature/server-infra
+git clone https://github.com/Berry-Blog/RemotePilot.git /tmp/RemotePilot-src
+cd /tmp/RemotePilot-src && git checkout feature/server-infra
 
-# 若已有管理员公钥，直接作为第二个参数传入（也可稍后写入 deploy/remotepilot/api.env）
-sudo bash deploy/remotepilot/install-vps.sh relay-de.yourdomain.com "<您的TETHER_ADMIN_PUB_KEY>"
+# 默认部署到 /docker/remotePilot（第 2 参数管理员公钥可先留空）
+sudo bash deploy/remotepilot/install-vps.sh relay-de.yourdomain.com
 ```
 
-脚本将自动完成：
-1. 拉取固定提交 `73523b3` 的 `rustdesk-server` 并应用 Tether 服务端补丁（含 `patched/turn`）。
-2. 创建 `uid 65532` 非 root 最小权限数据目录（`deploy/remotepilot/data/relay` 权限 `0700`）。
-3. 生成 `server.env`（默认开启 `TURN=1`、`TURN_MAX_ALLOCATIONS=64`、`TURN_BANDWIDTH_MBPS=32`）与 `api.env`（默认 `TETHER_SIG_V1=off`）。
-4. 自动放行本地防火墙 `TCP 443` 与 `UDP 21116`。
-5. 构建并启动 4 个容器：`remotepilot-hbbs`、`remotepilot-hbbr`、`remotepilot-api`、`remotepilot-https`（Caddy）。
-6. 自动输出您的服务器公钥 `TETHER_PUB_KEY`。
+部署完成后，`/docker/remotePilot` 目录结构极为简洁：
+- `docker-compose.yml`、`Caddyfile`、`server.env`、`api.env`、`verify.sh`、`data/`
 
 ### 部署后一键自检
 
 ```bash
-bash deploy/remotepilot/verify-vps.sh relay-de.yourdomain.com
+bash /docker/remotePilot/verify.sh relay-de.yourdomain.com
 ```
 
 确认以下 5 项全部通过：
