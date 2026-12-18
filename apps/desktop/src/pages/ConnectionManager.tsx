@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Activity, ChevronDown, ChevronUp, Clipboard, FolderSync, Keyboard, MessageSquare, Mic, RotateCcw, Send, ShieldAlert, Video } from "lucide-react";
+import { Activity, ChevronLeft, ChevronRight, Clipboard, FolderSync, Keyboard, MessageSquare, Mic, RotateCcw, Send, ShieldAlert, Video } from "lucide-react";
 import { formatId, inTauri, invoke, subscribe } from "../lib/ipc";
 import { Button, Logo, Modal, Segmented, StatusDot, TitleBar, Toggle, useToast } from "../components/ui";
 import { errorText, isOn, usePolicy } from "../lib/policy";
@@ -106,11 +106,11 @@ export function ConnectionManager() {
     return () => clearTimeout(timer);
   }, [hasPending, c?.authorized, c?.id]);
 
-  // Sync the native Tauri window bounds between compact (320x52) and expanded (380x560) modes.
+  // Sync the native Tauri window bounds between ToDesk-style right-edge tab (32x64) and expanded (380x560) panel.
   useEffect(() => {
     if (!inTauri) return;
-    const w = isCompact ? 320 : 380;
-    const h = isCompact ? 52 : 560;
+    const w = isCompact ? 32 : 380;
+    const h = isCompact ? 64 : 560;
     void import("@tauri-apps/api/window")
       .then(async ({ currentMonitor, getCurrentWindow, LogicalPosition, LogicalSize }) => {
         const win = getCurrentWindow();
@@ -122,7 +122,9 @@ export function ConnectionManager() {
           const sh = m.size.height / s;
           const sx = m.position.x / s;
           const sy = m.position.y / s;
-          await win.setPosition(new LogicalPosition(Math.max(sx, sx + sw - w - 16), Math.max(sy, sy + sh - h - 56)));
+          const x = isCompact ? sx + sw - w : Math.max(sx, sx + sw - w - 16);
+          const y = isCompact ? Math.max(sy + 80, sy + Math.round(sh * 0.45)) : Math.max(sy, sy + sh - h - 56);
+          await win.setPosition(new LogicalPosition(x, y));
         }
       })
       .catch(() => {});
@@ -167,8 +169,8 @@ export function ConnectionManager() {
             title={t("收起为迷你状态条", "Collapse to compact bar")}
             className="no-drag mr-1 flex h-6 items-center gap-1 rounded-md px-2 text-footnote text-muted transition hover:bg-parchment hover:text-ink"
           >
-            <ChevronDown size={13} />
-            {t("收起", "Collapse")}
+            <ChevronRight size={13} />
+            {t("贴边收起", "Dock")}
           </button>
         )}
       </TitleBar>
@@ -387,43 +389,20 @@ function ClientView({ c, since, agent, msgs, onMsg }: { c: Client; since: number
   );
 }
 
-/** Compact always-visible status bar (320x52) while a session is active, keeping session state visible without blocking the workspace. */
+/** ToDesk-style right-edge docked tab (32x64) while a session is active: clearly visible without blocking the workspace. */
 function CompactBar({ c, since, onExpand }: { c: Client; since: number; onExpand: () => void }) {
   const { t } = useLang();
   const elapsed = useElapsed(since);
   const peerName = c.name || formatId(c.peer_id);
   return (
-    <div
-      className="flex h-full w-full select-none items-center gap-2 bg-canvas px-3 text-caption"
-      onMouseDown={(e) => {
-        if (e.button === 0 && inTauri && !(e.target as HTMLElement).closest("button")) {
-          e.preventDefault();
-          void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => {});
-        }
-      }}
+    <button
+      type="button"
+      onClick={onExpand}
+      title={t(`远程会话进行中 · ${peerName} (${elapsed}) — 点击展开控制面板`, `Session active · ${peerName} (${elapsed}) — click to expand`)}
+      className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-l-full bg-accent text-on-accent shadow-float transition hover:brightness-110"
     >
-      <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-ok" />
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-caption font-semibold text-ink">{t("远程会话中", "Session active")} · {peerName}</div>
-      </div>
-      <span className="shrink-0 font-mono text-footnote tabular-nums text-muted">{elapsed}</span>
-      <button
-        type="button"
-        onClick={onExpand}
-        title={t("展开权限与聊天面板", "Expand permissions & chat")}
-        className="flex h-7 shrink-0 items-center gap-0.5 rounded-lg border border-hairline bg-parchment px-2 text-footnote text-ink transition hover:bg-tile-2"
-      >
-        <ChevronUp size={13} />
-        {t("展开", "Expand")}
-      </button>
-      <button
-        type="button"
-        onClick={() => invoke("cm_close", { id: c.id })}
-        title={t("结束远程会话", "End remote session")}
-        className="flex h-7 shrink-0 items-center rounded-lg bg-danger/12 px-2 text-footnote font-medium text-danger transition hover:bg-danger hover:text-white"
-      >
-        {t("结束", "End")}
-      </button>
-    </div>
+      <span className="h-2 w-2 animate-pulse rounded-full bg-ok ring-2 ring-white/60" />
+      <ChevronLeft size={16} strokeWidth={2.5} />
+    </button>
   );
 }

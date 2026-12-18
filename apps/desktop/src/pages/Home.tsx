@@ -450,9 +450,17 @@ export function Home() {
     <div className="flex h-full overflow-hidden bg-canvas">
       {/* Left Windows Fluent Sidebar */}
       <aside className="flex w-[216px] shrink-0 flex-col border-r border-hairline bg-tile px-3 pb-3 pt-3">
-        <div className="drag flex items-center gap-2.5 px-2 pb-4 pt-1" data-tauri-drag-region>
+        <div
+          className="flex cursor-grab select-none items-center gap-2.5 px-2 pb-4 pt-1 active:cursor-grabbing"
+          onMouseDown={(e) => {
+            if (e.button === 0) {
+              e.preventDefault();
+              void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => {});
+            }
+          }}
+        >
           <Logo size={26} />
-          <div className="min-w-0" data-tauri-drag-region>
+          <div className="pointer-events-none min-w-0">
             <div className="truncate text-callout font-semibold leading-tight text-ink">RemotePilot</div>
             <div className="text-[11px] text-muted">{s?.version ? `v${s.version}` : t("远程桌面客户端", "Remote Desktop")}</div>
           </div>

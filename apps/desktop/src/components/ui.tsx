@@ -12,9 +12,20 @@ async function win() {
 
 /** 44px draggable title bar. macOS keeps native traffic lights at the left. */
 export function TitleBar({ children, className = "", dark = false }: { children?: ReactNode; className?: string; dark?: boolean }) {
+  const startDrag = (e: React.MouseEvent) => {
+    if (e.button !== 0 || !inTauri) return;
+    if ((e.target as HTMLElement).closest("button, input, a, select, textarea, [role='button']")) return;
+    e.preventDefault();
+    void win().then((w) => w.startDragging()).catch(() => {});
+  };
+  const toggleMax = (e: React.MouseEvent) => {
+    if (!inTauri) return;
+    if ((e.target as HTMLElement).closest("button, input, a, select, textarea, [role='button']")) return;
+    void win().then((w) => w.toggleMaximize()).catch(() => {});
+  };
   return (
-    <div data-tauri-drag-region className={`drag flex h-11 shrink-0 items-center gap-3 px-4 ${isMac ? "pl-20" : ""} ${className}`}>
-      <div className="flex min-w-0 flex-1 items-center gap-3" data-tauri-drag-region>
+    <div onMouseDown={startDrag} onDoubleClick={toggleMax} className={`flex h-11 shrink-0 select-none items-center gap-3 px-4 ${isMac ? "pl-20" : ""} ${className}`}>
+      <div className="flex min-w-0 flex-1 items-center gap-3">
         {children}
       </div>
       {!isMac && inTauri && <WindowControls dark={dark} />}
