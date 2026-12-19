@@ -390,8 +390,8 @@ pub(crate) const MACHINE_POLICY_KEY: &str = concat!("SOFTWARE\\Policies\\", env!
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn managed_preferences_domain() -> String {
     match env!("TETHER_INSTANCE") {
-        "" => "net.tether.app".to_owned(),
-        i => format!("net.tether.app.{i}"),
+        "" => "com.remotepilot.desktop".to_owned(),
+        i => format!("com.remotepilot.desktop.{i}"),
     }
 }
 
@@ -516,7 +516,7 @@ pub(crate) fn api_via(
                 .redirect(reqwest::redirect::Policy::none())
                 .connect_timeout(Duration::from_secs(6))
                 .timeout(Duration::from_secs(30))
-                .user_agent(concat!("Tether/", env!("CARGO_PKG_VERSION")));
+                .user_agent(concat!("RemotePilot/", env!("CARGO_PKG_VERSION")));
             if via_proxy {
                 b = b.proxy(reqwest::Proxy::all(proxy.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?);
             }
@@ -552,7 +552,7 @@ pub(crate) fn fetch(url: &str, timeout: Duration) -> Result<reqwest::blocking::R
             .no_proxy()
             .connect_timeout(Duration::from_secs(10))
             .timeout(timeout)
-            .user_agent(concat!("Tether/", env!("CARGO_PKG_VERSION")));
+            .user_agent(concat!("RemotePilot/", env!("CARGO_PKG_VERSION")));
         if via_proxy {
             b = b.proxy(reqwest::Proxy::all(proxy.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?);
         }
@@ -701,19 +701,18 @@ mod tests {
         assert_eq!(MACHINE_POLICY_KEY, format!("SOFTWARE\\Policies\\{}", crate::APP_NAME));
         match env!("TETHER_INSTANCE") {
             "" => {
-                assert_eq!(MACHINE_POLICY_KEY, "SOFTWARE\\Policies\\Tether");
-                assert_eq!(managed_preferences_domain(), "net.tether.app");
-                // The generated docs/policy.md text is today's, byte for byte.
+                assert_eq!(MACHINE_POLICY_KEY, "SOFTWARE\\Policies\\RemotePilot");
+                assert_eq!(managed_preferences_domain(), "com.remotepilot.desktop");
                 assert!(render_doc().contains(
-                    "(`HKLM\\SOFTWARE\\Policies\\Tether` REG_SZ `PolicyJson`, or \
-                     `/Library/Managed Preferences/net.tether.app.plist` key `PolicyJson`,"
+                    "(`HKLM\\SOFTWARE\\Policies\\RemotePilot` REG_SZ `PolicyJson`, or \
+                     `/Library/Managed Preferences/com.remotepilot.desktop.plist` key `PolicyJson`,"
                 ));
             }
             i => {
-                assert_eq!(managed_preferences_domain(), format!("net.tether.app.{i}"));
+                assert_eq!(managed_preferences_domain(), format!("com.remotepilot.desktop.{i}"));
                 let doc = render_doc();
-                assert!(doc.contains(&format!("`HKLM\\SOFTWARE\\Policies\\Tether-{i}` REG_SZ")));
-                assert!(doc.contains(&format!("`/Library/Managed Preferences/net.tether.app.{i}.plist`")));
+                assert!(doc.contains(&format!("`HKLM\\SOFTWARE\\Policies\\RemotePilot-{i}` REG_SZ")));
+                assert!(doc.contains(&format!("`/Library/Managed Preferences/com.remotepilot.desktop.{i}.plist`")));
             }
         }
     }

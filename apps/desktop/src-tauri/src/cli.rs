@@ -10,9 +10,9 @@ use std::{
 use crate::{diag, policy, security, update};
 
 const HELP: &str = "\
-Usage: tether [command]
+Usage: remotepilot [command]
 
-  (no command)                      start Tether
+  (no command)                      start RemotePilot
   --connect <id> [password]         open a session to <id> (a positional or --password <pw>
                                     value is visible in the process list: prefer the next two)
       --password-stdin              read the password from the first line of stdin
@@ -22,7 +22,7 @@ Usage: tether [command]
       --relay                       accepted for compatibility, no effect
       --fullscreen                  open the session window in full screen
   --view-camera <id> / --terminal <id>   open the camera view / a terminal instead (same options)
-  tether://connect/<id>             same as --connect <id> (links never carry passwords)
+  remotepilot://connect/<id>        same as --connect <id> (links never carry passwords)
   --get-id                          print this device's ID
   --version                         print the version
   --check-update                    check for an update and print the result
@@ -69,7 +69,7 @@ pub enum Cmd {
 /// `--help`: an instance build names its own binary and link scheme (`tether-<i>`).
 pub fn help() -> String {
     let bin = crate::APP_NAME.to_lowercase();
-    HELP.replace("Usage: tether ", &format!("Usage: {bin} ")).replace("  tether://", &format!("  {}", uri_prefix()))
+    HELP.replace("Usage: remotepilot ", &format!("Usage: {bin} ")).replace("  remotepilot://", &format!("  {}", uri_prefix()))
 }
 
 /// `tether://`, `tether-<i>://` for an instance build (its deep-link scheme, scripts/instance-config.sh).
@@ -398,13 +398,13 @@ mod tests {
     fn uri_prefix_follows_the_app_name() {
         assert_eq!(uri_prefix(), format!("{}://", crate::APP_NAME.to_lowercase()));
         if env!("TETHER_INSTANCE").is_empty() {
-            assert_eq!(uri_prefix(), "tether://");
+            assert_eq!(uri_prefix(), "remotepilot://");
             assert_eq!(help(), HELP);
         } else {
             let i = env!("TETHER_INSTANCE");
-            assert!(help().starts_with(&format!("Usage: tether-{i} [command]\n")));
-            assert!(help().contains(&format!("\n  tether-{i}://connect/<id>   ")));
-            assert!(!help().contains(" tether://"));
+            assert!(help().starts_with(&format!("Usage: remotepilot-{i} [command]\n")));
+            assert!(help().contains(&format!("\n  remotepilot-{i}://connect/<id>")));
+            assert!(!help().contains(" remotepilot://"));
         }
     }
 
@@ -424,7 +424,7 @@ mod tests {
         }
         assert!(matches!(p(&u("connect/123456789 pw")), Some(Err(_))));
         // Another build's scheme is not this app's link.
-        let other = if env!("TETHER_INSTANCE").is_empty() { "tether-north://" } else { "tether://" };
+        let other = if env!("TETHER_INSTANCE").is_empty() { "remotepilot-north://" } else { "remotepilot://" };
         assert!(parse_uri(&format!("{other}connect/123456789")).is_err());
     }
 }

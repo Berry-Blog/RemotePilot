@@ -29,6 +29,7 @@ import {
 import { Button, IconButton, Logo, Modal, SELECTED, TitleBar, useToast } from "../components/ui";
 import { api, formatId, invoke, type Status } from "../lib/ipc";
 import { useMode } from "../lib/mode";
+import { useLang } from "../lib/i18n";
 import { Settings } from "./Settings";
 import { Recordings, recordingsHidden, useRecordings } from "./Recordings";
 import { RecordingSaved } from "../components/RecordingSaved";
@@ -78,6 +79,7 @@ function tagTree(hosts: Host[]) {
 }
 
 export function Hosts() {
+  const { t: tr } = useLang();
   const st = useHosts();
   const ro = useReadOnly();
   const eff = usePolicy();
@@ -211,7 +213,7 @@ export function Hosts() {
 
   const connect = useCallback(
     (id: string, kind: Kind) => {
-      if (id.startsWith("m:")) return toast.show("No remote access: Tether is not installed on this machine.", 3000);
+      if (id.startsWith("m:")) return toast.show("No remote access: RemotePilot is not installed on this machine.", 3000);
       if (!canConnect) return toast.show("Your organisation does not allow connecting to other devices.", 3000);
       invoke<string>("open_session", { peer: id, conn: kind === "file-transfer" ? "file-transfer" : "default", viewOnly: kind === "view-only" }).then(
         () => actions.logSession(id, kind),
@@ -398,14 +400,14 @@ export function Hosts() {
   ];
 
   const lib: [string, string, number, React.ReactNode][] = [
-    ["All hosts", "", hosts.length, <LayoutList size={15} />],
-    ["Pinned", "is:pinned", counts.pinned, <Pin size={15} />],
-    ["Online", "is:online", counts.online, <Circle size={15} className="text-ok" />],
-    ["Recent", "is:recent", counts.recent, <Clock size={15} />],
-    ...(st.org.length ? ([["Organisation", "is:org", counts.org, <Users size={15} />]] as [string, string, number, React.ReactNode][]) : []),
-    ["Untagged", "-has:tags", counts.untagged, <Tag size={15} />],
+    [tr("全部主机", "All hosts"), "", hosts.length, <LayoutList size={15} />],
+    [tr("已置顶", "Pinned"), "is:pinned", counts.pinned, <Pin size={15} />],
+    [tr("在线", "Online"), "is:online", counts.online, <Circle size={15} className="text-ok" />],
+    [tr("最近连接", "Recent"), "is:recent", counts.recent, <Clock size={15} />],
+    ...(st.org.length ? ([[tr("组织设备", "Organisation"), "is:org", counts.org, <Users size={15} />]] as [string, string, number, React.ReactNode][]) : []),
+    [tr("未打标签", "Untagged"), "-has:tags", counts.untagged, <Tag size={15} />],
     // Built in, not a saved search: saved searches sync to the whole team (spec 10.1).
-    ...(hasHealth ? ([["Needs attention", "health:crit | health:stale | health:conflict", counts.attention, <HeartPulse size={15} />]] as [string, string, number, React.ReactNode][]) : []),
+    ...(hasHealth ? ([[tr("需要关注", "Needs attention"), "health:crit | health:stale | health:conflict", counts.attention, <HeartPulse size={15} />]] as [string, string, number, React.ReactNode][]) : []),
   ];
 
   const navItem = (key: string, text: React.ReactNode, n: number | undefined, active: boolean, onClick: (e: React.MouseEvent) => void, icon?: React.ReactNode, extra?: React.ReactNode) => (
@@ -464,39 +466,39 @@ export function Hosts() {
     <div className="flex h-full flex-col overflow-hidden bg-canvas">
       <TitleBar>
         <Logo size={20} />
-        <span className="text-caption font-semibold">Hosts</span>
+        <span className="text-caption font-semibold">{tr("主机列表", "Hosts")}</span>
         <div className="flex-1" data-tauri-drag-region />
         <button
           onClick={() => setPalette(true)}
           className="no-drag flex h-8 w-[300px] items-center gap-2 rounded-full border border-hairline bg-parchment px-3.5 text-caption text-muted hover:text-ink"
-          aria-label="Open command palette"
+          aria-label={tr("打开命令面板", "Open command palette")}
         >
-          <Search size={14} /> Go to host or command
+          <Search size={14} /> {tr("跳转到主机或命令", "Go to host or command")}
           <span className="flex-1" />
           <Kbd>Ctrl</Kbd>
           <Kbd>K</Kbd>
         </button>
         <div className="flex-1" data-tauri-drag-region />
-        <IconButton label="Open sessions" className="no-drag" onClick={() => setDlg("sessions")}>
+        <IconButton label={tr("活动会话", "Open sessions")} className="no-drag" onClick={() => setDlg("sessions")}>
           <Monitor size={17} />
         </IconButton>
-        <IconButton label="Team" className="no-drag" active={!!st.store.team?.enabled} onClick={() => setDlg("team")}>
+        <IconButton label={tr("团队", "Team")} className="no-drag" active={!!st.store.team?.enabled} onClick={() => setDlg("team")}>
           <Users size={17} />
         </IconButton>
-        <IconButton label="Keyboard shortcuts" className="no-drag" onClick={() => setDlg("help")}>
+        <IconButton label={tr("快捷键说明", "Keyboard shortcuts")} className="no-drag" onClick={() => setDlg("help")}>
           <HelpCircle size={17} />
         </IconButton>
         {!recordingsHidden(eff, rec.st) && (
-          <IconButton label="Recordings" className="no-drag" onClick={() => setRecordings(true)}>
+          <IconButton label={tr("录屏管理", "Recordings")} className="no-drag" onClick={() => setRecordings(true)}>
             <Video size={17} />
           </IconButton>
         )}
-        <IconButton label="Settings" className="no-drag" onClick={() => setSettings(true)}>
+        <IconButton label={tr("设置", "Settings")} className="no-drag" onClick={() => setSettings(true)}>
           <SettingsIcon size={17} />
         </IconButton>
         {mode.policy !== "forced" && (
-          <Button size="sm" variant="ghost" className="no-drag" onClick={() => mode.set("simple")} title="Back to the simple home view (your ID and recent devices)">
-            Simple view
+          <Button size="sm" variant="ghost" className="no-drag" onClick={() => mode.set("simple")} title={tr("返回简洁首页视图（本机 ID 与常用设备）", "Back to the simple home view (your ID and recent devices)")}>
+            {tr("返回简洁模式", "Simple view")}
           </Button>
         )}
       </TitleBar>
@@ -506,13 +508,13 @@ export function Hosts() {
           <div className="space-y-0.5 pt-1">{lib.map(([t, query, n, icon]) => navItem(t, t, n, q === query, () => setQ(query), icon))}</div>
 
           <div className="mt-5 flex items-center justify-between px-2 text-footnote font-semibold text-muted">
-            Saved searches
-            <IconButton label={ro ? "Saved searches are managed by your team" : "Save this search"} className="!h-6 !w-6" disabled={ro || !q.trim()} onClick={() => setDlg("save")}>
+            {tr("已保存搜索", "Saved searches")}
+            <IconButton label={ro ? tr("已保存搜索由团队管理", "Saved searches are managed by your team") : tr("保存当前搜索", "Save this search")} className="!h-6 !w-6" disabled={ro || !q.trim()} onClick={() => setDlg("save")}>
               <Plus size={13} />
             </IconButton>
           </div>
           <div className="mt-1 space-y-0.5">
-            {st.store.searches.length === 0 && <div className="px-2 text-footnote text-muted">{ro ? "Managed by your team." : "Search, then + to keep it here."}</div>}
+            {st.store.searches.length === 0 && <div className="px-2 text-footnote text-muted">{ro ? tr("由团队统一管理。", "Managed by your team.") : tr("输入搜索条件后点击 + 即可保存。", "Search, then + to keep it here.")}</div>}
             {st.store.searches.map((s) =>
               navItem(
                 s.id,
@@ -533,18 +535,18 @@ export function Hosts() {
           </div>
 
           <div className="mt-5 flex items-center justify-between px-2 text-footnote font-semibold text-muted">
-            Tags
+            {tr("标签", "Tags")}
             <span className="flex">
-              <IconButton label="Tag rules" className="!h-6 !w-6" onClick={() => setDlg("rules")}>
+              <IconButton label={tr("标签规则", "Tag rules")} className="!h-6 !w-6" onClick={() => setDlg("rules")}>
                 <Wand2 size={13} />
               </IconButton>
-              <IconButton label="Tag colours" className="!h-6 !w-6" onClick={() => setDlg("colors")}>
+              <IconButton label={tr("标签颜色", "Tag colours")} className="!h-6 !w-6" onClick={() => setDlg("colors")}>
                 <PaletteIcon size={13} />
               </IconButton>
             </span>
           </div>
-          <div className="mt-1" aria-label="Tags">
-            {tree.roots.length === 0 && <div className="px-2 text-footnote text-muted">Select hosts and press T to tag them.</div>}
+          <div className="mt-1" aria-label={tr("标签", "Tags")}>
+            {tree.roots.length === 0 && <div className="px-2 text-footnote text-muted">{tr("选中主机后按 T 键即可打标签。", "Select hosts and press T to tag them.")}</div>}
             {tree.roots.map((r) => tagNode(r, 0))}
           </div>
         </nav>
@@ -558,22 +560,22 @@ export function Hosts() {
                 autoFocus
                 value={q}
                 onChange={(e) => setQ(e.target.value.slice(0, 1000))}
-                placeholder="Search hosts…"
-                title="Search name, ID, #tag, os:mac, is:online, seen:<7d"
-                aria-label="Search hosts"
+                placeholder={tr("搜索主机…", "Search hosts…")}
+                title={tr("可按名称、ID、#标签、os:mac、is:online、seen:<7d 搜索", "Search name, ID, #tag, os:mac, is:online, seen:<7d")}
+                aria-label={tr("搜索主机", "Search hosts")}
                 spellCheck={false}
                 autoComplete="off"
                 className="min-w-0 flex-1 bg-transparent font-mono text-caption text-ink outline-none placeholder:font-sans placeholder:text-faint focus-visible:outline-none"
               />
               {parsed.error && <span className="shrink-0 text-footnote text-warn">{parsed.error}</span>}
               {q && (
-                <IconButton label="Clear search" className="!h-6 !w-6" onClick={() => setQ("")}>
+                <IconButton label={tr("清除搜索", "Clear search")} className="!h-6 !w-6" onClick={() => setQ("")}>
                   <X size={13} />
                 </IconButton>
               )}
             </label>
             <Button size="md" variant="pearl" onClick={() => setDlg("add")}>
-              <Plus size={15} /> Add host
+              <Plus size={15} /> {tr("添加主机", "Add host")}
             </Button>
           </div>
 
@@ -623,21 +625,21 @@ export function Hosts() {
           )}
 
           {!st.loaded ? (
-            <div className="grid flex-1 place-items-center text-caption text-muted">Loading hosts…</div>
+            <div className="grid flex-1 place-items-center text-caption text-muted">{tr("正在加载主机列表…", "Loading hosts…")}</div>
           ) : hosts.length === 0 ? (
             <div className="grid flex-1 place-items-center">
               <div className="text-center">
-                <div className="text-callout font-semibold">No hosts yet</div>
-                <div className="mt-1 text-caption text-muted">Devices you connect to appear here. Add or import your list, or turn on Team to see your organisation's devices.</div>
+                <div className="text-callout font-semibold">{tr("暂无主机", "No hosts yet")}</div>
+                <div className="mt-1 text-caption text-muted">{tr("您连接过的设备会显示在这里，也可以手动添加、导入或开启团队同步。", "Devices you connect to appear here. Add or import your list, or turn on Team to see your organisation's devices.")}</div>
                 <div className="mt-4 flex justify-center gap-2">
                   <Button variant="primary" onClick={() => setDlg("add")}>
-                    Add host
+                    {tr("添加主机", "Add host")}
                   </Button>
                   <Button variant="pearl" onClick={() => setDlg("import")}>
-                    Import…
+                    {tr("导入…", "Import…")}
                   </Button>
                   <Button variant="pearl" onClick={() => setDlg("team")}>
-                    Team…
+                    {tr("团队…", "Team…")}
                   </Button>
                 </div>
               </div>
@@ -645,9 +647,9 @@ export function Hosts() {
           ) : rows.length === 0 ? (
             <div className="grid flex-1 place-items-center text-center">
               <div>
-                <div className="text-callout font-semibold">No host matches</div>
+                <div className="text-callout font-semibold">{tr("没有匹配的主机", "No host matches")}</div>
                 <div className="mt-1 text-caption text-muted">
-                  Press <Kbd>?</Kbd> for the search syntax.
+                  {tr("按", "Press")} <Kbd>?</Kbd> {tr("查看搜索语法。", "for the search syntax.")}
                 </div>
               </div>
             </div>
@@ -657,20 +659,22 @@ export function Hosts() {
 
           <footer className="flex h-8 shrink-0 items-center gap-3 whitespace-nowrap border-t border-hairline px-4 text-footnote text-muted" data-testid="status-bar">
             <span data-testid="result-count">
-              {rows.length === hosts.length ? `${hosts.length.toLocaleString()} hosts` : `${rows.length.toLocaleString()} of ${hosts.length.toLocaleString()} hosts`}
+              {rows.length === hosts.length
+                ? tr(`共 ${hosts.length.toLocaleString()} 台主机`, `${hosts.length.toLocaleString()} hosts`)
+                : tr(`显示 ${rows.length.toLocaleString()} / ${hosts.length.toLocaleString()} 台主机`, `${rows.length.toLocaleString()} of ${hosts.length.toLocaleString()} hosts`)}
             </span>
-            {st.onlineState === "ok" && <span>{counts.online.toLocaleString()} online</span>}
+            {st.onlineState === "ok" && <span>{tr(`${counts.online.toLocaleString()} 台在线`, `${counts.online.toLocaleString()} online`)}</span>}
             {onlineNote && <span>{onlineNote}</span>}
-            {st.store.team?.enabled && st.team.error && <span className="text-warn">Team: {st.team.error}</span>}
-            {st.store.team?.enabled && st.statusError && <span className={st.statusError === "this relay does not report health" ? "" : "text-warn"}>Health: {st.statusError}</span>}
+            {st.store.team?.enabled && st.team.error && <span className="text-warn">{tr("团队", "Team")}: {st.team.error}</span>}
+            {st.store.team?.enabled && st.statusError && <span className={st.statusError === "this relay does not report health" ? "" : "text-warn"}>{tr("健康", "Health")}: {st.statusError}</span>}
             <span className="flex-1" />
             <span className="hidden tabular-nums text-faint xl:inline" data-testid="search-ms">
-              search {perf.last.toFixed(1)} ms
+              {tr(`检索 ${perf.last.toFixed(1)} ms`, `search ${perf.last.toFixed(1)} ms`)}
             </span>
-            {!canConnect && <span className="text-warn">Connecting is turned off by your organisation</span>}
+            {!canConnect && <span className="text-warn">{tr("组织策略已禁止发起远程连接", "Connecting is turned off by your organisation")}</span>}
             {status?.id && (
-              <button className="min-w-0 truncate font-mono tabular-nums text-muted hover:text-ink" title="This device's ID: click to copy" onClick={() => navigator.clipboard.writeText(status.id).then(() => toast.show("Your ID copied"), () => {})}>
-                This device {formatId(status.id)}
+              <button className="min-w-0 truncate font-mono tabular-nums text-muted hover:text-ink" title={tr("本机设备 ID，点击复制", "This device's ID: click to copy")} onClick={() => navigator.clipboard.writeText(status.id).then(() => toast.show(tr("已复制本机设备 ID", "Your ID copied")), () => {})}>
+                {tr("本机", "This device")} {formatId(status.id)}
               </button>
             )}
           </footer>

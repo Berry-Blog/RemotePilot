@@ -1,0 +1,18 @@
+# 编译 RemotePilot 控制面 API（tether-api）
+# 从仓库根目录构建：docker build -f deploy/remotepilot/Dockerfile.api -t remotepilot-api .
+FROM rust:1-bookworm AS build
+WORKDIR /src
+COPY crates/tether-trust/ crates/tether-trust/
+COPY tools/oidc-mock/ tools/oidc-mock/
+COPY server/api/ server/api/
+WORKDIR /src/server/api
+RUN cargo build --release --locked
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/server/api/target/release/tether-api /usr/local/bin/tether-api
+RUN install -d -m 0750 -o 65532 -g 65532 /var/lib/tether-api
+USER 65532:65532
+WORKDIR /var/lib/tether-api
+EXPOSE 21120
+CMD ["/usr/local/bin/tether-api"]

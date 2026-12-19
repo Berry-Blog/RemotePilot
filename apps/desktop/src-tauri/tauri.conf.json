@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Tether",
-  "version": "0.6.3",
-  "identifier": "app.tether.desktop",
+  "productName": "RemotePilot",
+  "version": "0.6.4",
+  "identifier": "com.remotepilot.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -26,7 +26,7 @@
     "deep-link": {
       "desktop": {
         "schemes": [
-          "tether"
+          "remotepilot"
         ]
       }
     }
@@ -46,7 +46,7 @@
       "icons/icon.ico"
     ],
     "category": "Utility",
-    "shortDescription": "Fast, private remote desktop",
+    "shortDescription": "RemotePilot - Fast, private remote desktop",
     "copyright": "AGPL-3.0",
     "macOS": {
       "minimumSystemVersion": "11.0",

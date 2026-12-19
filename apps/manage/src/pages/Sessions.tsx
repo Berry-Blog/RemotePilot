@@ -67,52 +67,52 @@ export function Sessions() {
 
   return (
     <>
-      <PageHeader title="Sessions" sub="Connections and file transfers as the hosts reported them to the relays. Hosts post these records without a device key: treat them as a log, not as proof (SECURITY.md).">
+      <PageHeader title="会话日志" sub="由受控端上报给中继服务器的远程连接与文件传输记录（仅供审计参考）。">
         <Button size="sm" onClick={exportCsv} disabled={!rows.length}>
-          <Download size={14} /> Export CSV
+          <Download size={14} /> 导出 CSV
         </Button>
-        <IconButton label="Refresh" onClick={load}>
+        <IconButton label="刷新" onClick={load}>
           <RefreshCw size={16} />
         </IconButton>
       </PageHeader>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <TextField className="max-w-64 rounded-full" placeholder="Host, technician, IP…" title="Host or technician ID, name, IP, path" aria-label="Search sessions" value={q} onChange={(e) => setQ(e.target.value)} />
+        <TextField className="max-w-64 rounded-full" placeholder="搜索主机、操作人、IP…" title="搜索主机或操作人 ID、名称、IP、文件路径" aria-label="搜索会话" value={q} onChange={(e) => setQ(e.target.value)} />
         <Segmented<Range>
-          label="Time range"
+          label="时间范围"
           value={range}
           onChange={setRange}
           options={[
-            { value: "1", label: "24 h" },
-            { value: "7", label: "7 days" },
-            { value: "30", label: "30 days" },
-            { value: "90", label: "90 days" },
+            { value: "1", label: "24 小时" },
+            { value: "7", label: "7 天" },
+            { value: "30", label: "30 天" },
+            { value: "90", label: "90 天" },
           ]}
         />
       </div>
       <p className="mb-4 text-caption text-muted" data-testid="sessions-summary">
         {events ? (
           <>
-            Showing <span className="font-semibold text-ink">{rows.length}</span> of {all.length} events
-            {all.length >= LIMIT && ` · only the newest ${LIMIT} per relay; pick a shorter range`}
-            {all.length < LIMIT && cut.length > 0 && ` · ${cut.map(host).join(", ")} sent only the newest records (answer cut by size); pick a shorter range`}
+            显示 <span className="font-semibold text-ink">{rows.length}</span> / {all.length} 条记录
+            {all.length >= LIMIT && ` · 每个中继最多返回最新 ${LIMIT} 条；请缩短时间范围`}
+            {all.length < LIMIT && cut.length > 0 && ` · ${cut.map(host).join(", ")} 返回结果已截断；请缩短时间范围`}
             {q && (
               <button className="ml-2 text-accent" onClick={() => setQ("")}>
-                Clear search
+                清除搜索
               </button>
             )}
           </>
         ) : error ? null : (
-          "Reading the session log from every relay…"
+          "正在从各中继读取会话日志…"
         )}
       </p>
       <div className="mb-4 flex flex-col gap-1">
         <ErrorText error={error} />
         {failed.map((f) => (
-          <ErrorText key={f} error={`Sessions of one relay are missing: ${f}`} />
+          <ErrorText key={f} error={`部分中继会话日志读取失败：${f}`} />
         ))}
       </div>
-      <Table head={["Time", "Host", "Technician", "Action", "Duration"]} empty={events && !rows.length ? (q ? "No event matches the search." : "No session in this time range.") : false}>
+      <Table head={["时间", "受控主机", "主控端", "操作", "时长"]} empty={events && !rows.length ? (q ? "没有匹配的会话记录。" : "该时间范围内暂无会话记录。") : false}>
         {pg.items.map((r) => {
           const d = device(r);
           return (

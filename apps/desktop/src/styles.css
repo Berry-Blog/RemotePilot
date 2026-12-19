@@ -7,8 +7,8 @@
 @custom-variant short (@media (max-height: 640px));
 
 @theme {
-  --font-sans: -apple-system, "SF Pro Text", "SF Pro Display", "Inter Variable", system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Consolas, monospace;
+  --font-sans: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Inter Variable", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
 }
 
 /* inline: utilities read var(--tile) where they are used, so a .dark subtree gets the dark palette. */
@@ -79,21 +79,21 @@
 }
 
 :root {
-  --canvas: #ffffff;
-  --parchment: #f5f5f7;
+  --canvas: #f3f6fb;
+  --parchment: #e9eff7;
   --tile: #ffffff;
-  --tile-2: #fafafc;
-  --ink: #1d1d1f;
-  --ink-80: #333333;
-  --muted: #6e6e73;
-  --faint: #707070;
-  --hairline: rgba(0, 0, 0, 0.08);
-  --accent: #0066cc;
+  --tile-2: #f8fafd;
+  --ink: #0f172a;
+  --ink-80: #334155;
+  --muted: #5b687c;
+  --faint: #7c899c;
+  --hairline: rgba(15, 23, 42, 0.09);
+  --accent: #1d4ed8;
   --on-accent: #ffffff;
-  --focus: #0071e3;
-  --ok: #198146;
-  --warn: #b25000;
-  --danger: #d70015;
+  --focus: #2563eb;
+  --ok: #15803d;
+  --warn: #c2590a;
+  --danger: #dc2626;
   /* Tag dots (DESIGN.md › Tags): identification only, never fills. */
   --tag-gray: #8e8e93;
   --tag-red: #d70015;
@@ -109,21 +109,21 @@
 
 /* A class, not :root.dark: a subtree (the session window) can use the dark palette in a light app. */
 .dark {
-  --canvas: #000000;
-  --parchment: #1c1c1e;
-  --tile: #272729;
-  --tile-2: #2a2a2c;
-  --ink: #f5f5f7;
-  --ink-80: #cccccc;
-  --muted: #98989d;
-  --faint: #909095;
+  --canvas: #0f141c;
+  --parchment: #1c2432;
+  --tile: #171e29;
+  --tile-2: #1f2836;
+  --ink: #f1f5f9;
+  --ink-80: #cbd5e1;
+  --muted: #94a3b8;
+  --faint: #64748b;
   --hairline: rgba(255, 255, 255, 0.1);
-  --accent: #2997ff;
-  --on-accent: #000000;
-  --focus: #2997ff;
-  --ok: #30d158;
-  --warn: #ffb340;
-  --danger: #ff544a;
+  --accent: #3b82f6;
+  --on-accent: #ffffff;
+  --focus: #60a5fa;
+  --ok: #22c55e;
+  --warn: #f59e0b;
+  --danger: #f87171;
   --tag-gray: #98989d;
   --tag-red: #ff6961;
   --tag-orange: #ffb340;

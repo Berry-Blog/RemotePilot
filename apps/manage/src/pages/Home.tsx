@@ -33,7 +33,7 @@ function Relays() {
       await api.saveSettings({ ...state.settings, server: list.join(", ") });
       await reload();
       reloadLive();
-      toast("Relay list saved");
+      toast("中继列表已保存");
     } catch (e: any) {
       setError(e.message);
     }
@@ -52,12 +52,12 @@ function Relays() {
     <Card>
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-headline font-semibold">Relays</h2>
+          <h2 className="text-headline font-semibold">中继服务器列表</h2>
           <p className="mt-1 max-w-[640px] text-caption text-muted">
-            Every publish (policy, releases, download page, custom apps) goes to all of these. Reads use the first one that answers. Each relay keeps its own full copy, so any of them can serve devices alone.
+            每次策略、版本、下载页与定制客户端发布都会同步到下列全部中继节点。
           </p>
         </div>
-        <IconButton label="Check again" onClick={check}>
+        <IconButton label="重新检测" onClick={check}>
           <RefreshCw size={16} />
         </IconButton>
       </div>
@@ -73,7 +73,7 @@ function Relays() {
         </p>
       ) : null}
       <div className="mt-4">
-        <Table head={["Relay", "Health", "Relay API", "Policy", "Devices", "Free disk", "Uptime", ""]}>
+        <Table head={["中继域名", "连接状态", "API 版本", "策略版本", "设备数", "剩余磁盘", "运行时间", ""]}>
           {list.map((sv, i) => {
             const h = hp(sv);
             const p = pol(sv);
@@ -82,27 +82,27 @@ function Relays() {
               <tr key={sv}>
                 <td>
                   <p className="font-semibold">{host(sv)}</p>
-                  <p className="text-footnote text-muted">{i === 0 ? "First: used for reads and links" : "Mirror"}</p>
+                  <p className="text-footnote text-muted">{i === 0 ? "主节点（优先读取与生成链接）" : "镜像节点"}</p>
                 </td>
                 <td>
                   {!saved ? (
-                    <Badge tone="ink">Not saved yet</Badge>
+                    <Badge tone="ink">尚未保存</Badge>
                   ) : !health ? (
-                    <span className="text-muted">Checking…</span>
+                    <span className="text-muted">检测中…</span>
                   ) : h?.ok ? (
                     <span className="flex items-center gap-2">
-                      <StatusDot tone="ok" /> Admin key accepted
+                      <StatusDot tone="ok" /> 管理员公钥已认证
                     </span>
                   ) : (
                     <span className="flex items-center gap-2 text-danger" title={h?.error}>
-                      <StatusDot tone="danger" /> <span className="max-w-[220px] truncate">{h?.error ?? "No answer"}</span>
+                      <StatusDot tone="danger" /> <span className="max-w-[220px] truncate">{h?.error ?? "无响应"}</span>
                     </span>
                   )}
                 </td>
                 <td>{h?.detail?.version ?? "–"}</td>
                 <td>
                   {p?.serial ?? h?.detail?.policy_serial ?? "–"}{" "}
-                  {p && live?.serial != null && (p.verified && p.serial === live.serial ? <Badge tone="ok">Live</Badge> : <Badge tone="warn">Behind</Badge>)}
+                  {p && live?.serial != null && (p.verified && p.serial === live.serial ? <Badge tone="ok">最新</Badge> : <Badge tone="warn">落后</Badge>)}
                 </td>
                 <td>{h?.detail?.devices ?? "–"}</td>
                 <td className={h?.detail?.disk_free < 2 * 1024 ** 3 ? "text-warn" : ""}>{h?.ok ? bytes(h.detail.disk_free) : "–"}</td>
@@ -124,18 +124,18 @@ function Relays() {
           addOne();
         }}
       >
-        <TextField className="max-w-sm" placeholder="tether-desk2.duckdns.org" aria-label="Relay to add" value={add} onChange={(e) => setAdd(e.target.value)} />
+        <TextField className="max-w-sm" placeholder="例如 relay.yourdomain.com" aria-label="添加中继服务器" value={add} onChange={(e) => setAdd(e.target.value)} />
         <Button type="submit" disabled={!add.trim()}>
-          <Plus size={14} /> Add relay
+          <Plus size={14} /> 添加中继
         </Button>
         <span className="flex-1" />
         {changed && (
           <Button type="button" onClick={() => setList(state.servers)}>
-            Discard
+            放弃修改
           </Button>
         )}
         <Button type="button" variant="primary" disabled={!changed} onClick={save}>
-          Save relay list
+          保存中继列表
         </Button>
       </form>
       <div className="mt-3">
@@ -152,12 +152,12 @@ export function Home() {
   const why = live?.serial == null ? (unchecked(live) ?? (live ? null : liveError)) : null;
   return (
     <>
-      <PageHeader title="Status and relays" />
+      <PageHeader title="状态与中继" />
       <div className="flex flex-col gap-6">
         <Relays />
         <Card className="flex flex-wrap items-center gap-6">
           <div className="min-w-[240px] flex-1">
-            <p className="text-caption text-muted">Live policy</p>
+            <p className="text-caption text-muted">线上生效策略</p>
             <p className="mt-1 text-title font-semibold">{live?.serial != null ? `Serial ${live.serial}` : why ? "Could not check" : live ? "None published" : "…"}</p>
             <p className={`mt-1 text-caption ${why ? "text-danger" : "text-muted"}`}>{live?.serial != null ? `On ${on} of ${of} relays` : (why ?? "")}</p>
           </div>

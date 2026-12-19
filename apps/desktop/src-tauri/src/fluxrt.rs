@@ -11,11 +11,23 @@ const DISPLAY_DEFAULTS: &[(&str, &str)] = &[
 
 /// Frame-rate ceiling to request for a session. Upstream only sends a custom fps when image
 /// quality is "custom", so the host would otherwise fall back to its fixed 30 fps.
+/// Checks the user's global `custom-fps` option first (30 / 60 / 90 / 120), then falls back to 60.
 pub fn session_fps() -> i32 {
+    if let Ok(v) = hbb_common::config::Config::get_option("custom-fps").trim().parse::<i32>() {
+        if (15..=120).contains(&v) {
+            return v;
+        }
+    }
     hbb_common::config::UserDefaultConfig::load()
         .get("custom-fps")
-        .parse()
+        .parse::<i32>()
+        .map(|v| v.clamp(15, 120))
         .unwrap_or(60)
+}
+
+/// Whether the user enabled YUV 4:4:4 true-color crisp text mode globally in Settings.
+pub fn session_i444() -> bool {
+    hbb_common::config::Config::get_option("i444") == "Y"
 }
 
 pub fn apply_defaults() {

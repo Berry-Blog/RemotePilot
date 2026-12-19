@@ -92,11 +92,11 @@ function KeyFiles({ folder, onDeleted, run }: { folder: string; onDeleted: () =>
 }
 
 const STEPS: { id: Step; title: string }[] = [
-  { id: "generate", title: "Generate the new key" },
-  { id: "announce", title: "Announce it to the devices" },
-  { id: "switch", title: "Switch the relays to the new key" },
-  { id: "retire", title: "Retire the old key on the devices" },
-  { id: "relays", title: "Stop accepting the old key on the relays" },
+  { id: "generate", title: "1. 生成新服务器密钥" },
+  { id: "announce", title: "2. 向客户端宣告新公钥" },
+  { id: "switch", title: "3. 将各中继切换为新密钥" },
+  { id: "retire", title: "4. 在客户端停用旧公钥" },
+  { id: "relays", title: "5. 在中继停止接受旧密钥" },
 ];
 
 export function ServerKey() {
@@ -197,9 +197,9 @@ export function ServerKey() {
           ))}
         </ul>
       )}
-      {relays && !live && <p className="mt-2 text-caption text-muted">No list published: devices trust only the key they were built with.</p>}
+      {relays && !live && <p className="mt-2 text-caption text-muted">尚未发布轮换列表：客户端仅信任编译时内置的服务器公钥。</p>}
 
-      <h3 className="mb-3 mt-6 text-caption font-semibold">Rotate the server key</h3>
+      <h3 className="mb-3 mt-6 text-caption font-semibold">轮换服务器密钥</h3>
       <ol className="flex flex-col gap-4" data-testid="sk-steps" data-step={at}>
         {STEPS.map((s, i) => {
           const done = at === "done" || i < index;

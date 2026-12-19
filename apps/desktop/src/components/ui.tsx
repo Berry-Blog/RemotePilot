@@ -12,9 +12,20 @@ async function win() {
 
 /** 44px draggable title bar. macOS keeps native traffic lights at the left. */
 export function TitleBar({ children, className = "", dark = false }: { children?: ReactNode; className?: string; dark?: boolean }) {
+  const startDrag = (e: React.MouseEvent) => {
+    if (e.button !== 0 || !inTauri) return;
+    if ((e.target as HTMLElement).closest("button, input, a, select, textarea, [role='button']")) return;
+    e.preventDefault();
+    void win().then((w) => w.startDragging()).catch(() => {});
+  };
+  const toggleMax = (e: React.MouseEvent) => {
+    if (!inTauri) return;
+    if ((e.target as HTMLElement).closest("button, input, a, select, textarea, [role='button']")) return;
+    void win().then((w) => w.toggleMaximize()).catch(() => {});
+  };
   return (
-    <div data-tauri-drag-region className={`drag flex h-11 shrink-0 items-center gap-3 px-4 ${isMac ? "pl-20" : ""} ${className}`}>
-      <div className="flex min-w-0 flex-1 items-center gap-3" data-tauri-drag-region>
+    <div onMouseDown={startDrag} onDoubleClick={toggleMax} className={`flex h-11 shrink-0 select-none items-center gap-3 px-4 ${isMac ? "pl-20" : ""} ${className}`}>
+      <div className="flex min-w-0 flex-1 items-center gap-3">
         {children}
       </div>
       {!isMac && inTauri && <WindowControls dark={dark} />}
@@ -39,13 +50,22 @@ function WindowControls({ dark }: { dark: boolean }) {
   );
 }
 
-/** Flat mark: accent tile with two linked screens. */
+/** RemotePilot brand mark: gradient tile with remote display frame and pilot pointer. */
 export function Logo({ size = 22 }: { size?: number }) {
+  const id = useId();
   return (
     <svg width={size} height={size} viewBox="0 0 1024 1024" aria-hidden>
-      <rect x="64" y="64" width="896" height="896" rx="216" fill="var(--accent)" />
-      <rect x="236" y="300" width="352" height="248" rx="44" fill="none" stroke="#fff" strokeWidth="56" />
-      <rect x="436" y="476" width="352" height="248" rx="44" fill="#fff" fillOpacity="0.25" stroke="#fff" strokeWidth="56" />
+      <defs>
+        <linearGradient id={`${id}-bg`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#0F4C81" />
+          <stop offset="55%" stopColor="#1D4ED8" />
+          <stop offset="100%" stopColor="#0EA5E9" />
+        </linearGradient>
+      </defs>
+      <rect x="64" y="64" width="896" height="896" rx="220" fill={`url(#${id}-bg)`} />
+      <rect x="196" y="236" width="540" height="380" rx="56" fill="none" stroke="#FFFFFF" strokeOpacity="0.92" strokeWidth="52" />
+      <line x1="340" y1="696" x2="592" y2="696" stroke="#FFFFFF" strokeOpacity="0.72" strokeWidth="48" strokeLinecap="round" />
+      <path d="M524 388 L828 532 L676 588 L620 740 Z" fill="#FFFFFF" stroke="#0F4C81" strokeWidth="24" strokeLinejoin="round" />
     </svg>
   );
 }

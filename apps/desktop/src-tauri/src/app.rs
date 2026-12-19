@@ -745,7 +745,7 @@ pub fn open_session_with(app: &AppHandle, c: &cli::Connect) -> tauri::Result<Str
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Tether", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", format!("Open {}", crate::APP_NAME), true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
     let mut b = TrayIconBuilder::with_id("tray")

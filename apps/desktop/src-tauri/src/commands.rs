@@ -384,12 +384,30 @@ fn session_quality(key: String, quality: String) -> R<()> {
 /// Applies FluxRT streaming parameters once the peer is connected.
 #[tauri::command]
 fn session_apply_fluxrt(key: String) -> R<()> {
-    with_session(&key, |s| s.set_custom_fps(fluxrt::session_fps()))
+    with_session(&key, |s| {
+        s.set_custom_fps(fluxrt::session_fps());
+        let i444 = fluxrt::session_i444();
+        s.set_option("i444".to_owned(), if i444 { "Y".to_owned() } else { String::new() });
+        if i444 {
+            s.update_supported_decodings();
+        }
+    })
 }
 
 #[tauri::command]
 fn session_fps(key: String, fps: i32) -> R<()> {
-    with_session(&key, |s| s.set_custom_fps(fps))
+    let clamped = fps.clamp(15, 120);
+    hbb_common::log::info!("custom fps {clamped} requested by the viewer");
+    with_session(&key, |s| s.set_custom_fps(clamped))
+}
+
+#[tauri::command]
+fn session_i444(key: String, enable: bool) -> R<()> {
+    hbb_common::log::info!("i444 true-color mode {enable} requested by the viewer");
+    with_session(&key, |s| {
+        s.set_option("i444".to_owned(), if enable { "Y".to_owned() } else { String::new() });
+        s.update_supported_decodings();
+    })
 }
 
 #[tauri::command]
@@ -815,6 +833,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         session_refresh,
         session_quality,
         session_fps,
+        session_i444,
         session_apply_fluxrt,
         session_toggle,
         session_get_toggle,

@@ -28,7 +28,7 @@ use librustdesk::core_main::{core_main, CoreMainAction};
 /// `Tether`, or `Tether-<i>` for an instance build (`TETHER_INSTANCE`, build.rs).
 pub const APP_NAME: &str = env!("TETHER_APP_NAME");
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub const ORG: &str = "app.tether";
+pub const ORG: &str = "com.remotepilot";
 /// Set in the main window's process, inherited by the `--cm` process its server starts (app.rs).
 #[cfg(target_os = "macos")]
 pub const MAIN_GUI_ENV: &str = "TETHER_MAIN_GUI";

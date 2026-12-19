@@ -1,5 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Copy, Eye, EyeOff, FolderSync, LayoutList, Lock, MoreHorizontal, RefreshCw, Search, Settings as SettingsIcon, Trash2, Video } from "lucide-react";
+import {
+  ArrowRight,
+  Clock,
+  Copy,
+  Eye,
+  EyeOff,
+  FolderSync,
+  LayoutList,
+  Lock,
+  Monitor,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings as SettingsIcon,
+  ShieldCheck,
+  Star,
+  Trash2,
+  Video,
+} from "lucide-react";
 import { api, formatId, invoke, type Peer, type Status } from "../lib/ipc";
 import { Button, IconButton, Logo, PlatformIcon, StatusDot, TitleBar, useToast } from "../components/ui";
 import { Settings } from "./Settings";
@@ -9,6 +27,10 @@ import { errorText, usePolicy } from "../lib/policy";
 import { useMode } from "../lib/mode";
 import { Recordings, recordingsHidden, useRecordings } from "./Recordings";
 import { RecordingSaved } from "../components/RecordingSaved";
+import { useLang } from "../lib/i18n";
+import { isFavorite, loadFavorites, removeFavorite, saveFavorites, upsertFavorite, type FavoriteDevice } from "../lib/favorites";
+
+type Tab = "connect" | "favorites" | "history";
 
 function useStatus() {
   const [s, setS] = useState<Status | null>(null);
@@ -22,86 +44,149 @@ function useStatus() {
 }
 
 function StatusPill({ s }: { s: Status | null }) {
+  const { t } = useLang();
   const ready = s && s.status === 1 && s.key_confirmed;
   const connecting = s && s.status === 0;
-  const [tone, text] = ready ? (["ok", "Ready"] as const) : connecting ? (["warn", "Connecting"] as const) : (["danger", "Offline"] as const);
+  const [tone, text] = ready
+    ? (["ok", t("服务已就绪", "Ready")] as const)
+    : connecting
+      ? (["warn", t("正在连接服务器", "Connecting")] as const)
+      : (["danger", t("未连接", "Offline")] as const);
   return (
-    <div className="no-drag flex items-center gap-2 rounded-full bg-parchment px-3 py-1 text-footnote text-muted" title={ready ? "Connected to your server. Others can reach this device." : undefined}>
+    <div
+      className="no-drag flex items-center gap-2 rounded-full border border-hairline bg-tile px-3 py-1 text-footnote text-muted"
+      title={ready ? t("已连接至中继服务器，其他设备可访问本机。", "Connected to your server. Others can reach this device.") : undefined}
+    >
       <StatusDot tone={tone} />
-      {text}
+      <span>{text}</span>
     </div>
   );
 }
 
 function ThisDevice({ s, onToast, onRefresh }: { s: Status | null; onToast: (m: string) => void; onRefresh: () => void }) {
+  const { t } = useLang();
   const [reveal, setReveal] = useState(false);
-  const copy = (v: string, what: string) => navigator.clipboard.writeText(v).then(() => onToast(`${what} copied`));
+  const copy = (v: string, what: string) => navigator.clipboard.writeText(v).then(() => onToast(t(`已复制${what}`, `${what} copied`)));
+
   return (
-    <section className="flex flex-col rounded-2xl border border-hairline bg-tile p-8 short:p-6">
-      <div className="text-caption text-muted">This device</div>
-      <div className="mt-2 flex items-center gap-2">
-        <div className="font-mono text-display font-semibold tabular-nums" aria-label="Your ID">
+    <section className="flex flex-col rounded-2xl border border-hairline bg-tile p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <div className="flex items-center justify-between">
+        <span className="text-caption font-semibold text-muted">{t("本机设备代码", "This device ID")}</span>
+        <span className="inline-flex items-center gap-1 rounded-full bg-ok/10 px-2.5 py-0.5 text-footnote font-medium text-ok">
+          <ShieldCheck size={13} />
+          {t("端到端加密", "E2E Encrypted")}
+        </span>
+      </div>
+
+      <div className="mt-2.5 flex items-center gap-2">
+        <div className="font-mono text-[34px] font-semibold leading-tight tracking-tight tabular-nums text-ink" aria-label={t("本机设备 ID", "Your ID")}>
           {s?.id ? formatId(s.id) : <span className="text-faint">··· ··· ···</span>}
         </div>
-        <IconButton label="Copy ID" onClick={() => s && copy(s.id, "ID")}>
+        <IconButton label={t("复制设备代码", "Copy ID")} onClick={() => s && copy(s.id, t("设备代码", "ID"))}>
           <Copy size={17} />
         </IconButton>
       </div>
 
-      <div className="mt-8 text-caption text-muted short:mt-4">One-time password</div>
-      <div className="mt-1 flex items-center gap-1">
-        <div className="mr-2 min-w-[7.5rem] font-mono text-headline tabular-nums tracking-[0.12em]" aria-label="One-time password">
-          {s?.password ? (reveal ? s.password : "•".repeat(s.password.length)) : "—"}
+      <div className="mt-5 flex items-center justify-between rounded-xl border border-hairline bg-tile-2 px-4 py-3">
+        <div className="min-w-0">
+          <div className="text-footnote text-muted">{t("临时访问密码", "One-time password")}</div>
+          <div className="mt-0.5 font-mono text-headline font-medium tabular-nums tracking-[0.14em] text-ink" aria-label={t("临时密码", "One-time password")}>
+            {s?.password ? (reveal ? s.password : "•".repeat(s.password.length)) : "—"}
+          </div>
         </div>
-        <IconButton label={reveal ? "Hide password" : "Show password"} onClick={() => setReveal(!reveal)}>
-          {reveal ? <EyeOff size={17} /> : <Eye size={17} />}
-        </IconButton>
-        <IconButton label="Copy password" onClick={() => s && copy(s.password, "Password")}>
-          <Copy size={16} />
-        </IconButton>
-        <IconButton
-          label="New password"
-          onClick={async () => {
-            await api.refreshPassword();
-            onRefresh();
-            onToast("New password generated");
-          }}
-        >
-          <RefreshCw size={16} />
-        </IconButton>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <IconButton label={reveal ? t("隐藏密码", "Hide password") : t("显示密码", "Show password")} onClick={() => setReveal(!reveal)}>
+            {reveal ? <EyeOff size={16} /> : <Eye size={16} />}
+          </IconButton>
+          <IconButton label={t("复制临时密码", "Copy password")} onClick={() => s && copy(s.password, t("临时密码", "Password"))}>
+            <Copy size={15} />
+          </IconButton>
+          <IconButton
+            label={t("刷新临时密码", "New password")}
+            onClick={async () => {
+              await api.refreshPassword();
+              onRefresh();
+              onToast(t("已生成新的临时密码", "New password generated"));
+            }}
+          >
+            <RefreshCw size={15} />
+          </IconButton>
+        </div>
       </div>
 
-      <div className="mt-auto flex items-center gap-2 pt-8 text-caption text-muted short:pt-4">
-        <Lock size={14} />
-        End-to-end encrypted. Nobody gets in without your approval.
+      <div className="mt-auto flex items-center gap-2 pt-4 text-footnote text-muted">
+        <Lock size={13} className="shrink-0" />
+        <span>{t("所有会话均受端到端加密保护，未经您的授权无法访问本机。", "End-to-end encrypted. Nobody gets in without your approval.")}</span>
       </div>
     </section>
   );
 }
 
-function ConnectBox({ peers, onConnect }: { peers: Peer[]; onConnect: (id: string, conn?: string) => void }) {
+function ConnectBox({
+  peers,
+  favorites,
+  onConnect,
+  onQuickFav,
+}: {
+  peers: Peer[];
+  favorites: FavoriteDevice[];
+  onConnect: (id: string, conn?: string) => void;
+  onQuickFav: (id: string) => void;
+}) {
+  const { t } = useLang();
   const [v, setV] = useState("");
   const [focus, setFocus] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
   const clean = v.replace(/\s+/g, "");
   const valid = /^\d{6,12}$/.test(clean) || /^[A-Za-z0-9_.@:-]{6,64}$/.test(clean);
-  const suggestions = useMemo(
-    () => (clean ? peers.filter((p) => p.id.startsWith(clean) || p.hostname.toLowerCase().includes(clean.toLowerCase())).slice(0, 5) : []),
-    [clean, peers],
-  );
+
+  const suggestions = useMemo(() => {
+    if (!clean) return [];
+    const seen = new Set<string>();
+    const out: { id: string; label: string; platform?: string; fav: boolean }[] = [];
+    for (const f of favorites) {
+      if (f.id.startsWith(clean) || f.alias.toLowerCase().includes(clean.toLowerCase()) || (f.hostname ?? "").toLowerCase().includes(clean.toLowerCase())) {
+        seen.add(f.id);
+        out.push({ id: f.id, label: f.alias || f.hostname || "", platform: f.platform, fav: true });
+      }
+    }
+    for (const p of peers) {
+      if (seen.has(p.id)) continue;
+      if (p.id.startsWith(clean) || p.hostname.toLowerCase().includes(clean.toLowerCase())) {
+        out.push({ id: p.id, label: p.hostname || p.username || "", platform: p.platform, fav: false });
+      }
+    }
+    return out.slice(0, 5);
+  }, [clean, favorites, peers]);
+
   useEffect(() => {
     ref.current?.focus();
   }, []);
+
   const go = (id = clean, conn?: string) => id && onConnect(id, conn);
+  const faved = valid && isFavorite(favorites, clean);
 
   return (
-    <section className="flex flex-col rounded-2xl border border-hairline bg-tile p-8 short:p-6">
-      <div className="text-caption text-muted">Remote device</div>
+    <section className="flex flex-col rounded-2xl border border-hairline bg-tile p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <div className="flex items-center justify-between">
+        <span className="text-caption font-semibold text-muted">{t("远程控制与文件传输", "Remote control & file transfer")}</span>
+        {valid && (
+          <button
+            type="button"
+            onClick={() => onQuickFav(clean)}
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-footnote text-muted hover:bg-parchment hover:text-ink"
+          >
+            <Star size={13} className={faved ? "fill-warn text-warn" : ""} />
+            {faved ? t("已收藏", "Saved") : t("加入常用", "Save")}
+          </button>
+        )}
+      </div>
+
       <form
         className="relative mt-3"
         onSubmit={(e) => {
           e.preventDefault();
-          valid && go();
+          if (valid) go();
         }}
       >
         <input
@@ -110,102 +195,173 @@ function ConnectBox({ peers, onConnect }: { peers: Peer[]; onConnect: (id: strin
           onChange={(e) => setV(e.target.value.slice(0, 64))}
           onFocus={() => setFocus(true)}
           onBlur={() => setTimeout(() => setFocus(false), 120)}
-          placeholder="Enter ID"
-          aria-label="Remote device ID"
+          placeholder={t("输入对方 9 位设备代码", "Enter partner device ID")}
+          aria-label={t("远程设备代码", "Remote device ID")}
           spellCheck={false}
           autoComplete="off"
-          className="h-14 w-full rounded-full border border-hairline bg-parchment px-6 font-mono text-title tabular-nums text-ink outline-none placeholder:font-sans placeholder:text-body placeholder:text-faint focus-visible:border-focus"
+          className="h-13 w-full rounded-xl border border-hairline bg-tile-2 px-4 font-mono text-[22px] tabular-nums text-ink outline-none placeholder:font-sans placeholder:text-callout placeholder:text-faint focus-visible:border-focus focus-visible:bg-tile"
         />
         {focus && suggestions.length > 0 && (
-          <div className="animate-fade absolute inset-x-0 top-[62px] z-10 overflow-hidden rounded-2xl border border-hairline bg-tile p-1 shadow-float">
-            {suggestions.map((p) => (
-              <button type="button" key={p.id} onMouseDown={() => go(p.id)} className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-left hover:bg-tile-2">
+          <div className="animate-fade absolute inset-x-0 top-[58px] z-20 overflow-hidden rounded-xl border border-hairline bg-tile p-1 shadow-float">
+            {suggestions.map((item) => (
+              <button
+                type="button"
+                key={item.id}
+                onMouseDown={() => go(item.id)}
+                className="flex h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left hover:bg-parchment"
+              >
                 <span className="text-muted">
-                  <PlatformIcon platform={p.platform} size={16} />
+                  <PlatformIcon platform={item.platform ?? ""} size={15} />
                 </span>
-                <span className="font-mono text-caption">{formatId(p.id)}</span>
-                <span className="truncate text-caption text-muted" title={p.hostname}>
-                  {p.hostname}
-                </span>
+                <span className="font-mono text-caption font-medium text-ink">{formatId(item.id)}</span>
+                <span className="truncate text-caption text-muted">{item.label}</span>
+                {item.fav && <Star size={12} className="ml-auto shrink-0 fill-warn text-warn" />}
               </button>
             ))}
           </div>
         )}
-        <div className="mt-4 flex gap-2">
-          <Button type="submit" variant="primary" size="lg" className="flex-1" disabled={!valid}>
-            Connect <ArrowRight size={17} />
+
+        <div className="mt-4 grid grid-cols-[1fr_auto] gap-2.5">
+          <Button type="submit" variant="primary" size="lg" className="rounded-xl font-medium" disabled={!valid}>
+            <Monitor size={17} />
+            {t("远程控制", "Remote Control")}
+            <ArrowRight size={16} />
           </Button>
-          <Button type="button" variant="secondary" size="lg" disabled={!valid} onClick={() => go(clean, "file-transfer")} title="Transfer files" aria-label="Transfer files">
+          <Button
+            type="button"
+            variant="secondary"
+            size="lg"
+            className="rounded-xl px-4 font-medium"
+            disabled={!valid}
+            onClick={() => go(clean, "file-transfer")}
+            title={t("文件传输", "Transfer files")}
+            aria-label={t("文件传输", "Transfer files")}
+          >
             <FolderSync size={17} />
+            <span>{t("文件传输", "Files")}</span>
           </Button>
         </div>
       </form>
-      <p className="mt-auto pt-8 text-caption text-muted short:pt-4">Ask for their ID. They confirm the request on their screen, or give you their password.</p>
+
+      <p className="mt-auto pt-4 text-footnote text-muted">
+        {t("输入对方设备代码后发起连接，对方可在屏幕确认接受或通过访问密码验证。", "Ask for their ID. They confirm the request on their screen, or give you their password.")}
+      </p>
     </section>
   );
 }
 
-function PeerCard({ p, onConnect, onRemove }: { p: Peer; onConnect: () => void; onRemove: () => void }) {
-  const [menu, setMenu] = useState(false);
+function DeviceCard({
+  id,
+  title,
+  platform,
+  faved,
+  onConnect,
+  onFiles,
+  onToggleFav,
+  onRemove,
+}: {
+  id: string;
+  title: string;
+  platform: string;
+  faved: boolean;
+  onConnect: () => void;
+  onFiles: () => void;
+  onToggleFav: () => void;
+  onRemove?: () => void;
+}) {
+  const { t } = useLang();
   return (
-    <div className="group animate-rise relative">
-      <button
-        onClick={onConnect}
-        className="flex w-full flex-col rounded-2xl border border-hairline bg-tile p-3 text-left hover:bg-tile-2"
-        aria-label={`Connect to ${p.hostname || p.id}`}
-      >
-        <div className="grid aspect-[16/10] w-full place-items-center rounded-md bg-parchment text-muted group-hover:text-accent">
-          <PlatformIcon platform={p.platform} size={28} />
-        </div>
-        <div className="mt-3 truncate px-1 text-caption font-semibold" title={p.hostname || p.username || undefined}>
-          {p.hostname || p.username || "Unknown device"}
-        </div>
-        <div className="px-1 pb-1 font-mono text-footnote text-muted">{formatId(p.id)}</div>
-      </button>
-      <button
-        aria-label="More"
-        onClick={() => setMenu(!menu)}
-        className="absolute right-5 top-5 grid h-8 w-8 place-items-center rounded-full bg-tile/80 text-muted opacity-0 backdrop-blur hover:text-ink group-focus-within:opacity-100 group-hover:opacity-100"
-      >
-        <MoreHorizontal size={16} />
-      </button>
-      {menu && (
-        <div className="animate-fade absolute right-5 top-14 z-10 w-max min-w-48 overflow-hidden rounded-xl border border-hairline bg-tile p-1 shadow-float" onMouseLeave={() => setMenu(false)}>
-          <button className="flex h-9 w-full items-center gap-2 whitespace-nowrap rounded-md px-3 text-caption text-danger hover:bg-tile-2" onClick={onRemove}>
-            <Trash2 size={15} /> Remove from recents
+    <div className="group animate-rise flex flex-col rounded-xl border border-hairline bg-tile p-3.5 transition hover:border-accent/40 hover:bg-tile-2">
+      <div className="flex items-start gap-2.5">
+        <button
+          onClick={onConnect}
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-parchment text-muted transition group-hover:bg-accent/12 group-hover:text-accent"
+          aria-label={t(`连接到 ${title || id}`, `Connect to ${title || id}`)}
+        >
+          <PlatformIcon platform={platform} size={20} />
+        </button>
+        <div className="min-w-0 flex-1">
+          <button onClick={onConnect} className="block w-full truncate text-left text-caption font-semibold text-ink hover:text-accent" title={title || id}>
+            {title || t("未命名设备", "Unknown device")}
           </button>
+          <div className="mt-0.5 font-mono text-footnote text-muted">{formatId(id)}</div>
         </div>
-      )}
+        <button
+          type="button"
+          onClick={onToggleFav}
+          title={faved ? t("取消常用收藏", "Remove from favorites") : t("收藏到常用设备", "Add to favorites")}
+          aria-label={faved ? t("取消常用收藏", "Remove from favorites") : t("收藏到常用设备", "Add to favorites")}
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted hover:bg-parchment hover:text-ink"
+        >
+          <Star size={14} className={faved ? "fill-warn text-warn" : ""} />
+        </button>
+      </div>
+
+      <div className="mt-3 flex items-center gap-1.5 border-t border-hairline pt-2.5">
+        <button
+          type="button"
+          onClick={onConnect}
+          className="flex h-7 flex-1 items-center justify-center gap-1 rounded-md bg-accent/10 px-2 text-footnote font-medium text-accent hover:bg-accent hover:text-on-accent"
+        >
+          <Monitor size={13} />
+          {t("控制", "Control")}
+        </button>
+        <button
+          type="button"
+          onClick={onFiles}
+          className="flex h-7 flex-1 items-center justify-center gap-1 rounded-md bg-parchment px-2 text-footnote text-ink-80 hover:bg-accent/10 hover:text-accent"
+        >
+          <FolderSync size={13} />
+          {t("文件", "Files")}
+        </button>
+        {onRemove && (
+          <button
+            type="button"
+            onClick={onRemove}
+            title={t("移除记录", "Remove")}
+            aria-label={t("移除记录", "Remove")}
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted hover:bg-danger/10 hover:text-danger"
+          >
+            <Trash2 size={13} />
+          </button>
+        )}
+      </div>
     </div>
   );
 }
 
-/** A Mac that has not allowed Tether these sends a technician no picture / ignores input, silently. */
+/** A Mac that has not allowed RemotePilot these sends a technician no picture / ignores input, silently. */
 function MacPermissions() {
+  const { t } = useLang();
   const [m, setM] = useState<{ screen: boolean; accessibility: boolean } | null>(null);
   useEffect(() => {
     const load = () => invoke<{ screen: boolean; accessibility: boolean } | null>("mac_permissions").then(setM).catch(() => {});
     load();
-    const t = setInterval(load, 3000);
-    return () => clearInterval(t);
+    const timer = setInterval(load, 3000);
+    return () => clearInterval(timer);
   }, []);
   if (!m || (m.screen && m.accessibility)) return null;
   const fix = (which: string) => invoke("mac_fix", { which }).catch(() => {});
   return (
-    <div role="alert" className="mb-6 rounded-2xl border border-warn/40 bg-warn/10 px-5 py-4">
-      <div className="text-callout font-semibold">{m.screen ? "A technician cannot control this Mac yet" : "A technician cannot see this Mac's screen yet"}</div>
-      <div className="mt-1 text-caption text-muted">
-        Click Fix, switch Tether on in System Settings, then choose Quit &amp; Reopen. A switch that is already on can belong to an older version; Fix clears it.
+    <div role="alert" className="mb-4 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3">
+      <div className="text-callout font-semibold">
+        {m.screen ? t("此 Mac 尚未授予远程控制权限", "A technician cannot control this Mac yet") : t("此 Mac 尚未授予屏幕录制权限", "A technician cannot see this Mac's screen yet")}
       </div>
-      <div className="mt-3 flex gap-2">
+      <div className="mt-1 text-caption text-muted">
+        {t(
+          "请点击修复并在系统设置中开启 RemotePilot，然后重新打开应用。",
+          "Click Fix, switch RemotePilot on in System Settings, then choose Quit & Reopen. A switch that is already on can belong to an older version; Fix clears it.",
+        )}
+      </div>
+      <div className="mt-2.5 flex gap-2">
         {!m.screen && (
           <Button size="sm" variant="secondary" onClick={() => fix("screen")}>
-            Fix Screen Recording
+            {t("修复屏幕录制", "Fix Screen Recording")}
           </Button>
         )}
         {!m.accessibility && (
           <Button size="sm" variant="secondary" onClick={() => fix("accessibility")}>
-            Fix Accessibility
+            {t("修复辅助功能", "Fix Accessibility")}
           </Button>
         )}
       </div>
@@ -214,9 +370,14 @@ function MacPermissions() {
 }
 
 export function Home() {
+  const { t } = useLang();
   const { s, refresh } = useStatus();
+  const [tab, setTab] = useState<Tab>("connect");
   const [peers, setPeers] = useState<Peer[]>([]);
+  const [favorites, setFavorites] = useState<FavoriteDevice[]>(loadFavorites);
   const [q, setQ] = useState("");
+  const [newFavId, setNewFavId] = useState("");
+  const [newFavAlias, setNewFavAlias] = useState("");
   const [settings, setSettings] = useState(false);
   const [recordings, setRecordings] = useState(false);
   const rec = useRecordings();
@@ -232,75 +393,339 @@ export function Home() {
     return () => window.removeEventListener("focus", f);
   }, [loadPeers]);
 
+  const updateFavorites = (next: FavoriteDevice[]) => {
+    setFavorites(next);
+    saveFavorites(next);
+  };
+
+  const toggleFavorite = (item: { id: string; alias?: string; hostname?: string; platform?: string }) => {
+    if (isFavorite(favorites, item.id)) {
+      updateFavorites(removeFavorite(favorites, item.id));
+      toast.show(t("已从常用设备移除", "Removed from favorites"));
+    } else {
+      updateFavorites(upsertFavorite(favorites, item));
+      toast.show(t("已添加到常用设备", "Added to favorites"));
+    }
+  };
+
+  const addFavoriteManual = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newFavId.replace(/\s+/g, "");
+    if (!(/^\d{6,12}$/.test(clean) || /^[A-Za-z0-9_.@:-]{6,64}$/.test(clean))) {
+      toast.show(t("请输入有效的设备代码", "Enter a valid device ID"));
+      return;
+    }
+    updateFavorites(upsertFavorite(favorites, { id: clean, alias: newFavAlias.trim() || formatId(clean), platform: "Windows" }));
+    setNewFavId("");
+    setNewFavAlias("");
+    toast.show(t("已保存常用设备", "Favorite device saved"));
+  };
+
   const connect = (id: string, conn?: string) => {
     api.openSession(id, conn).catch((e) => toast.show(errorText(e)));
   };
-  const shown = peers.filter((p) => !q || p.id.includes(q.replace(/\s/g, "")) || `${p.hostname} ${p.username}`.toLowerCase().includes(q.toLowerCase()));
+
+  const peerMap = useMemo(() => new Map(peers.map((p) => [p.id, p])), [peers]);
+  const filteredPeers = useMemo(
+    () => peers.filter((p) => !q || p.id.includes(q.replace(/\s/g, "")) || `${p.hostname} ${p.username}`.toLowerCase().includes(q.toLowerCase())),
+    [peers, q],
+  );
+  const filteredFavs = useMemo(
+    () =>
+      favorites.filter(
+        (f) => !q || f.id.includes(q.replace(/\s/g, "")) || `${f.alias} ${f.hostname ?? ""}`.toLowerCase().includes(q.toLowerCase()),
+      ),
+    [favorites, q],
+  );
+
+  const navBtn = (active: boolean) =>
+    `flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-caption transition ${
+      active ? "bg-accent text-on-accent font-semibold shadow-sm" : "text-ink-80 hover:bg-parchment hover:text-ink"
+    }`;
+
+  const pageTitle =
+    tab === "connect" ? t("远程控制", "Remote Control") : tab === "favorites" ? t("常用设备", "Favorite Devices") : t("历史连接", "Connection History");
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-canvas">
-      <TitleBar>
-        <Logo size={20} />
-        <span className="text-caption font-semibold">Tether</span>
-        <div className="flex-1" data-tauri-drag-region />
-        <StatusPill s={s} />
-        {mode.policy !== "off" && (
-          <Button size="sm" variant="ghost" className="no-drag" onClick={() => mode.set("advanced")} title="Advanced mode: all hosts with search, tags and sessions">
-            <LayoutList size={16} /> Hosts
-          </Button>
-        )}
-        {!recordingsHidden(eff, rec.st) && (
-          <IconButton label="Recordings" className="no-drag" onClick={() => setRecordings(true)}>
-            <Video size={17} />
-          </IconButton>
-        )}
-        <IconButton label="Settings" className="no-drag" onClick={() => setSettings(true)}>
-          <SettingsIcon size={17} />
-        </IconButton>
-      </TitleBar>
-
-      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-8 pb-6 pt-4">
-        <div className="mx-auto flex min-h-0 w-full max-w-[980px] flex-1 flex-col short:min-h-fit">
-          <MacPermissions />
-          <AgentCard />
-          <div className="grid shrink-0 grid-cols-[1.1fr_1fr] gap-6">
-            <ThisDevice s={s} onToast={toast.show} onRefresh={refresh} />
-            <ConnectBox peers={peers} onConnect={connect} />
+    <div className="flex h-full overflow-hidden bg-canvas">
+      {/* Left Windows Fluent Sidebar */}
+      <aside className="flex w-[216px] shrink-0 flex-col border-r border-hairline bg-tile px-3 pb-3 pt-3">
+        <div
+          className="flex cursor-grab select-none items-center gap-2.5 px-2 pb-4 pt-1 active:cursor-grabbing"
+          onMouseDown={(e) => {
+            if (e.button === 0) {
+              e.preventDefault();
+              void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => {});
+            }
+          }}
+        >
+          <Logo size={26} />
+          <div className="pointer-events-none min-w-0">
+            <div className="truncate text-callout font-semibold leading-tight text-ink">RemotePilot</div>
+            <div className="text-[11px] text-muted">{s?.version ? `v${s.version}` : t("远程桌面客户端", "Remote Desktop")}</div>
           </div>
+        </div>
 
-          <div className="mt-8 flex shrink-0 items-end gap-3 short:mt-6">
-            <h2 className="text-headline font-semibold">Recent</h2>
-            <div className="flex-1" />
-            {peers.length > 4 && (
-              <label className="flex h-9 items-center gap-2 rounded-full border border-hairline bg-parchment px-3.5 text-muted focus-within:border-focus">
-                <Search size={14} />
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search recent devices" className="w-40 bg-transparent text-caption text-ink outline-none placeholder:text-faint" />
-              </label>
+        <nav className="flex flex-1 flex-col gap-1" aria-label={t("主导航", "Main navigation")}>
+          <button type="button" className={navBtn(tab === "connect")} onClick={() => setTab("connect")}>
+            <Monitor size={16} />
+            <span className="flex-1 truncate">{t("远程控制", "Remote Control")}</span>
+          </button>
+          <button type="button" className={navBtn(tab === "favorites")} onClick={() => setTab("favorites")}>
+            <Star size={16} />
+            <span className="flex-1 truncate">{t("常用设备", "Favorites")}</span>
+            {favorites.length > 0 && (
+              <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium ${tab === "favorites" ? "bg-white/20 text-on-accent" : "bg-parchment text-muted"}`}>
+                {favorites.length}
+              </span>
+            )}
+          </button>
+          <button type="button" className={navBtn(tab === "history")} onClick={() => setTab("history")}>
+            <Clock size={16} />
+            <span className="flex-1 truncate">{t("历史连接", "History")}</span>
+            {peers.length > 0 && (
+              <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium ${tab === "history" ? "bg-white/20 text-on-accent" : "bg-parchment text-muted"}`}>
+                {peers.length}
+              </span>
+            )}
+          </button>
+          {mode.policy !== "off" && (
+            <button
+              type="button"
+              className={navBtn(false)}
+              onClick={() => mode.set("advanced")}
+              title={t("切换到设备列表高级视图（支持分组、标签与批量管理）", "Advanced mode: all hosts with search, tags and sessions")}
+            >
+              <LayoutList size={16} />
+              <span className="flex-1 truncate">{t("设备列表", "All Hosts")}</span>
+            </button>
+          )}
+        </nav>
+
+        <div className="mt-2 flex flex-col gap-1 border-t border-hairline pt-2.5">
+          {!recordingsHidden(eff, rec.st) && (
+            <button type="button" className={navBtn(false)} onClick={() => setRecordings(true)}>
+              <Video size={16} />
+              <span className="flex-1 truncate">{t("会话录屏", "Recordings")}</span>
+            </button>
+          )}
+          <button type="button" className={navBtn(false)} onClick={() => setSettings(true)}>
+            <SettingsIcon size={16} />
+            <span className="flex-1 truncate">{t("设置中心", "Settings")}</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Right Main Workspace */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <TitleBar className="border-b border-hairline bg-canvas/80">
+          <span className="text-caption font-semibold text-ink">{pageTitle}</span>
+          <div className="flex-1" data-tauri-drag-region />
+          <StatusPill s={s} />
+          <IconButton label={t("设置中心", "Settings")} className="no-drag" onClick={() => setSettings(true)}>
+            <SettingsIcon size={16} />
+          </IconButton>
+        </TitleBar>
+
+        <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6 pt-5">
+          <div className="mx-auto flex w-full max-w-[920px] flex-1 flex-col">
+            <MacPermissions />
+            <AgentCard />
+
+            {tab === "connect" && (
+              <>
+                <div className="grid shrink-0 grid-cols-2 gap-4">
+                  <ThisDevice s={s} onToast={toast.show} onRefresh={refresh} />
+                  <ConnectBox
+                    peers={peers}
+                    favorites={favorites}
+                    onConnect={connect}
+                    onQuickFav={(id) => {
+                      const p = peerMap.get(id);
+                      toggleFavorite({ id, alias: p?.hostname || p?.username || "", hostname: p?.hostname, platform: p?.platform });
+                    }}
+                  />
+                </div>
+
+                {favorites.length > 0 && (
+                  <div className="mt-6">
+                    <div className="flex items-center justify-between">
+                      <h2 className="flex items-center gap-1.5 text-callout font-semibold text-ink">
+                        <Star size={15} className="fill-warn text-warn" />
+                        {t("常用设备", "Favorites")}
+                      </h2>
+                      <button type="button" onClick={() => setTab("favorites")} className="text-footnote text-accent hover:underline">
+                        {t("管理全部", "Manage all")}
+                      </button>
+                    </div>
+                    <div className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
+                      {favorites.slice(0, 4).map((f) => (
+                        <DeviceCard
+                          key={f.id}
+                          id={f.id}
+                          title={f.alias || f.hostname || ""}
+                          platform={f.platform ?? ""}
+                          faved
+                          onConnect={() => connect(f.id)}
+                          onFiles={() => connect(f.id, "file-transfer")}
+                          onToggleFav={() => toggleFavorite(f)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-6 flex items-center justify-between">
+                  <h2 className="flex items-center gap-1.5 text-callout font-semibold text-ink">
+                    <Clock size={15} className="text-muted" />
+                    {t("最近连接", "Recent Connections")}
+                  </h2>
+                  {peers.length > 0 && (
+                    <button type="button" onClick={() => setTab("history")} className="text-footnote text-accent hover:underline">
+                      {t("查看全部", "View all")}
+                    </button>
+                  )}
+                </div>
+
+                {peers.length === 0 ? (
+                  <div className="mt-2.5 rounded-2xl border border-dashed border-hairline bg-tile/60 px-6 py-10 text-center">
+                    <div className="text-callout font-semibold text-ink">{t("暂无历史连接", "No sessions yet")}</div>
+                    <div className="mt-1 text-caption text-muted">
+                      {t("发起远程控制或文件传输后，最近连接过的设备会显示在这里。", "Devices you connect to appear here.")}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
+                    {peers.slice(0, 6).map((p) => (
+                      <DeviceCard
+                        key={p.id}
+                        id={p.id}
+                        title={p.hostname || p.username || ""}
+                        platform={p.platform}
+                        faved={isFavorite(favorites, p.id)}
+                        onConnect={() => connect(p.id)}
+                        onFiles={() => connect(p.id, "file-transfer")}
+                        onToggleFav={() => toggleFavorite({ id: p.id, alias: p.hostname || p.username || "", hostname: p.hostname, platform: p.platform })}
+                        onRemove={async () => {
+                          await api.removePeer(p.id);
+                          loadPeers();
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+
+            {tab === "favorites" && (
+              <>
+                <form onSubmit={addFavoriteManual} className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-hairline bg-tile p-4">
+                  <input
+                    value={newFavId}
+                    onChange={(e) => setNewFavId(e.target.value.slice(0, 64))}
+                    placeholder={t("设备代码（例如 123 456 789）", "Device ID")}
+                    className="h-9 min-w-[200px] flex-1 rounded-lg border border-hairline bg-tile-2 px-3 font-mono text-caption text-ink outline-none focus-visible:border-focus"
+                  />
+                  <input
+                    value={newFavAlias}
+                    onChange={(e) => setNewFavAlias(e.target.value.slice(0, 64))}
+                    placeholder={t("备注名称（例如 公司主机）", "Alias (optional)")}
+                    className="h-9 min-w-[180px] flex-1 rounded-lg border border-hairline bg-tile-2 px-3 text-caption text-ink outline-none focus-visible:border-focus"
+                  />
+                  <Button type="submit" variant="primary" size="sm" className="h-9 rounded-lg px-4">
+                    <Plus size={15} />
+                    {t("添加常用设备", "Add Favorite")}
+                  </Button>
+                </form>
+
+                {favorites.length > 0 && (
+                  <div className="mt-4 flex items-center justify-between">
+                    <span className="text-caption text-muted">{t(`共 ${favorites.length} 台常用设备`, `${favorites.length} saved devices`)}</span>
+                    <label className="flex h-8 items-center gap-2 rounded-lg border border-hairline bg-tile px-3 text-muted focus-within:border-focus">
+                      <Search size={14} />
+                      <input
+                        value={q}
+                        onChange={(e) => setQ(e.target.value)}
+                        placeholder={t("搜索设备代码或备注", "Search favorites")}
+                        className="w-44 bg-transparent text-caption text-ink outline-none placeholder:text-faint"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {filteredFavs.length === 0 ? (
+                  <div className="mt-4 rounded-2xl border border-dashed border-hairline bg-tile/60 px-6 py-12 text-center">
+                    <div className="text-callout font-semibold text-ink">{t("还没有常用设备", "No favorite devices yet")}</div>
+                    <div className="mt-1 text-caption text-muted">
+                      {t("可在上方直接添加设备代码，或在历史连接卡片上点击星标快速收藏。", "Add a device above or star any recent device to pin it here.")}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
+                    {filteredFavs.map((f) => (
+                      <DeviceCard
+                        key={f.id}
+                        id={f.id}
+                        title={f.alias || f.hostname || ""}
+                        platform={f.platform ?? ""}
+                        faved
+                        onConnect={() => connect(f.id)}
+                        onFiles={() => connect(f.id, "file-transfer")}
+                        onToggleFav={() => toggleFavorite(f)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+
+            {tab === "history" && (
+              <>
+                <div className="flex items-center justify-between">
+                  <span className="text-caption text-muted">{t(`共 ${peers.length} 条历史连接记录`, `${peers.length} recent connections`)}</span>
+                  <label className="flex h-8 items-center gap-2 rounded-lg border border-hairline bg-tile px-3 text-muted focus-within:border-focus">
+                    <Search size={14} />
+                    <input
+                      value={q}
+                      onChange={(e) => setQ(e.target.value)}
+                      placeholder={t("搜索主机名或设备代码", "Search recent devices")}
+                      aria-label={t("搜索历史设备", "Search recent devices")}
+                      className="w-48 bg-transparent text-caption text-ink outline-none placeholder:text-faint"
+                    />
+                  </label>
+                </div>
+
+                {filteredPeers.length === 0 ? (
+                  <div className="mt-4 rounded-2xl border border-dashed border-hairline bg-tile/60 px-6 py-12 text-center">
+                    <div className="text-callout font-semibold text-ink">{t("暂无匹配的历史连接", "No matching history")}</div>
+                    <div className="mt-1 text-caption text-muted">{t("连接远程设备后将自动记录在此处。", "Connected devices will appear here automatically.")}</div>
+                  </div>
+                ) : (
+                  <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
+                    {filteredPeers.map((p) => (
+                      <DeviceCard
+                        key={p.id}
+                        id={p.id}
+                        title={p.hostname || p.username || ""}
+                        platform={p.platform}
+                        faved={isFavorite(favorites, p.id)}
+                        onConnect={() => connect(p.id)}
+                        onFiles={() => connect(p.id, "file-transfer")}
+                        onToggleFav={() => toggleFavorite({ id: p.id, alias: p.hostname || p.username || "", hostname: p.hostname, platform: p.platform })}
+                        onRemove={async () => {
+                          await api.removePeer(p.id);
+                          loadPeers();
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
+        </main>
+      </div>
 
-          {peers.length === 0 ? (
-            <div className="mt-4 rounded-2xl bg-parchment px-6 py-12 text-center short:py-8">
-              <div className="text-callout font-semibold">No sessions yet</div>
-              <div className="mt-1 text-caption text-muted">Devices you connect to appear here.</div>
-            </div>
-          ) : (
-            <div className="-mx-2 mt-2 grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(200px,1fr))] content-start gap-6 overflow-y-auto p-2 short:flex-none short:overflow-visible">
-              {shown.map((p) => (
-                <PeerCard
-                  key={p.id}
-                  p={p}
-                  onConnect={() => connect(p.id)}
-                  onRemove={async () => {
-                    await api.removePeer(p.id);
-                    loadPeers();
-                  }}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      </main>
       {recordings && <Recordings onClose={() => setRecordings(false)} onToast={toast.show} />}
       {settings && <Settings onClose={() => setSettings(false)} status={s} />}
       <RecordingSaved />

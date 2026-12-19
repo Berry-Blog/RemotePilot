@@ -80,6 +80,8 @@ pub const UI_OPTIONS: &[&str] = &[
     "key",
     "image-quality",
     "codec-preference",
+    "custom-fps",
+    "i444",
 ];
 
 pub fn check_option(key: &str) -> Result<(), String> {

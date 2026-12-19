@@ -1,0 +1,92 @@
+# RemotePilot 德国 VPS 生产部署编排（方式 B）
+# 包含：hbbs（会合 + STUN/TURN UDP 21116）、hbbr（密文中继）、tether-api（控制面 API）、caddy（TCP 443 TLS 前端）
+#
+# 启动前请先在仓库根目录执行：bash deploy/remotepilot/install-vps.sh <您的域名>
+# 或手动准备权限目录并填写 .env：
+#   sudo install -d -m 0700 -o 65532 -g 65532 deploy/remotepilot/data/relay
+#   sudo install -d -m 0750 -o 65532 -g 65532 deploy/remotepilot/data/api
+#   sudo install -d -m 0755 deploy/remotepilot/data/caddy_data deploy/remotepilot/data/caddy_config
+
+services:
+  hbbs:
+    build:
+      context: ../..
+      dockerfile: server/Dockerfile
+    image: remotepilot-relay:latest
+    container_name: remotepilot-hbbs
+    command: hbbs -r ${RELAY_HOST:?请设置 RELAY_HOST 为您的自有域名} -k _
+    env_file:
+      - ./server.env
+    network_mode: host
+    user: "65532:65532"
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    volumes:
+      - "./data/relay:/data"
+    restart: unless-stopped
+    depends_on:
+      - hbbr
+
+  hbbr:
+    image: remotepilot-relay:latest
+    container_name: remotepilot-hbbr
+    command: hbbr -k _
+    env_file:
+      - ./server.env
+    network_mode: host
+    user: "65532:65532"
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    volumes:
+      - "./data/relay:/data"
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/remotepilot/Dockerfile.api
+    image: remotepilot-api:latest
+    container_name: remotepilot-api
+    env_file:
+      - ./server.env
+      - ./api.env
+    environment:
+      - DATA_DIR=/var/lib/tether-api
+      - LISTEN=127.0.0.1:21120
+      - HBBS_PEER_URL=http://127.0.0.1:21122
+    network_mode: host
+    user: "65532:65532"
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    volumes:
+      - "./data/api:/var/lib/tether-api"
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.9-alpine
+    container_name: remotepilot-https
+    env_file:
+      - ./server.env
+    network_mode: host
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - "no-new-privileges:true"
+    volumes:
+      - "./Caddyfile:/etc/caddy/Caddyfile:ro"
+      - "./data/api:/var/lib/tether-api:ro"
+      - "./data/caddy_data:/data"
+      - "./data/caddy_config:/config"
+    restart: unless-stopped
+    depends_on:
+      - hbbs
+      - hbbr
+      - api

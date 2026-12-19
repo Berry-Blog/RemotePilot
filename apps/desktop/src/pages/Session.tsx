@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Minimize,
   Minus,
+  Monitor,
   MonitorCog,
   MonitorSmartphone,
   Pin,
@@ -33,6 +34,7 @@ import { mouseMask, MOUSE, wheelSteps, lockModes, remoteKey } from "../lib/input
 import { classify, onFailure, reconnectMinutes, type Series } from "../lib/reconnect";
 import { passwordWhy, RESUME_GRACE_MS } from "../lib/login";
 import { errorText, isOn, usePolicy } from "../lib/policy";
+import { useLang } from "../lib/i18n";
 import { buildHosts, emptyStore, label, type Host, type StatusSummary } from "../lib/hosts/model";
 import { uiLang } from "../lib/hosts/health";
 import { HealthDot, HEALTH_LABEL } from "../components/hosts/bits";
@@ -107,7 +109,7 @@ const store = (k: string) => {
 /** Human wording for the core's msgbox texts. */
 function friendly(text: string): string {
   const t = text.toLowerCase();
-  if (t.includes("offline")) return "The remote device is offline. Make sure Tether is running on it.";
+  if (t.includes("offline")) return "The remote device is offline. Make sure RemotePilot is running on it.";
   if (t.includes("not exist") || t.includes("id does not exist")) return "No device with this ID. Check the number and try again.";
   if (t.includes("timeout") || t.includes("timed out")) return "The connection timed out. Check both devices' internet connection.";
   if (t.includes("reset by the peer") || t.includes("closed")) return "The remote side ended the session.";
@@ -124,6 +126,7 @@ export function Session({ sessionKey, peer, conn, viewOnly = false }: { sessionK
  *  option is switched on for this session (the host then refuses input) and back off when it ends;
  *  a normal session switches a left-over saved view-only off at start. */
 function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; peer: string; viewOnly: boolean }) {
+  const { t } = useLang();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const pipeRef = useRef<VideoPipeline | null>(null);
@@ -176,7 +179,26 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
   // The host accepted our "Request admin access" (wait-uac) and admin access has not come yet.
   const elevRequested = useRef(false);
   const [imageQuality, setImageQuality] = useState("balanced");
+  const [codecPref, setCodecPref] = useState("auto");
+  const [fpsCap, setFpsCap] = useState(60);
+  const [i444, setI444] = useState(false);
   const [sharpen, setSharpenState] = useState<SharpenMode>(loadSharpen);
+  useEffect(() => {
+    invoke<string>("get_option", { key: "custom-fps" })
+      .then((v) => {
+        const n = parseInt(v, 10);
+        if (n >= 15 && n <= 120) setFpsCap(n);
+      })
+      .catch(() => {});
+    invoke<string>("get_option", { key: "i444" })
+      .then((v) => setI444(v === "Y"))
+      .catch(() => {});
+    invoke<string>("get_option", { key: "codec-preference" })
+      .then((v) => {
+        if (v) setCodecPref(v);
+      })
+      .catch(() => {});
+  }, []);
   // WebGL unavailable or its context lost: draw with the 2D canvas for the rest of this window.
   const [glFailed, setGlFailed] = useState(false);
   const useGl = sharpen !== "off" && !glFailed;
@@ -297,7 +319,7 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
         case "peer_info":
           setInfo(p);
           setControlOff(false); // new connection: the host resends it if control is off
-          setWindowTitle(`${p.hostname || formatId(peer)} — Tether`);
+          setWindowTitle(`${p.hostname || formatId(peer)} — RemotePilot`);
           invoke("session_apply_fluxrt", { key });
           if (p.displays?.length) {
             const i = Math.min(p.current_display ?? 0, p.displays.length - 1);
@@ -442,7 +464,7 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
     if (type === "tether-mac-permission") {
       const missing = title.split(",");
       setHostMissing(missing);
-      if (!missing.includes("screen-recording")) toast.show("The Mac ignores mouse and keyboard: Accessibility is not allowed for Tether there (see the help in the window).");
+      if (!missing.includes("screen-recording")) toast.show("The Mac ignores mouse and keyboard: Accessibility is not allowed for RemotePilot there (see the help in the window).");
       return;
     }
     if (type === "connecting" && series.current) return; // keep the reconnect overlay
@@ -471,7 +493,14 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
       return;
     }
     // The host dropped a click or key aimed at its own Tether window (only its user may use it).
-    if (type === "info" && title === "tether-own-window") return toast.show(text, 4000);
+    if (type === "info" && title === "tether-own-window")
+      return toast.show(
+        t(
+          "对方电脑上的 RemotePilot 窗口仅限对方本人操作（如需断开连接，请点击顶部工具栏最右侧的红色断开按钮）。",
+          "The RemotePilot window on the remote computer can only be used by the person at that computer. Use the red Disconnect button on the top toolbar to end the session.",
+        ),
+        5000,
+      );
     if (type === "connecting") return setPhase({ kind: "connecting", text: friendly(text) || "Connecting…" });
     if (type === "success" || type === "info" || type === "nocancel-info") return;
     if (text.toLowerCase().includes("waiting") || type.includes("wait")) return setPhase({ kind: "connecting", text: "Waiting for the person at the remote computer to click Accept…" });
@@ -742,8 +771,22 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
   return (
     // "dark": the session surface uses the dark palette whatever the app's theme (DESIGN.md).
     <div className="dark relative flex h-full flex-col bg-black text-white">
-      {/* stage */}
-      <div ref={stageRef} className={`relative min-h-0 flex-1 ${fit === "original" ? "overflow-auto" : "overflow-hidden"} grid place-items-center`}>
+      {/* stage — clicking the black letterbox margin outside the canvas drags the window */}
+      <div
+        ref={stageRef}
+        onMouseDown={(e) => {
+          if (!fullscreen && e.button === 0 && e.target === e.currentTarget && inTauri) {
+            e.preventDefault();
+            void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => {});
+          }
+        }}
+        onDoubleClick={(e) => {
+          if (!fullscreen && e.target === e.currentTarget && inTauri) {
+            void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().toggleMaximize()).catch(() => {});
+          }
+        }}
+        className={`relative min-h-0 flex-1 ${!fullscreen ? "cursor-move" : ""} ${fit === "original" ? "overflow-auto" : "overflow-hidden"} grid place-items-center`}
+      >
         <canvas
           key={useGl ? "gl" : "2d"}
           ref={canvasRef}
@@ -775,6 +818,9 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
         {toast.node}
         <RecordingSaved />
       </div>
+
+      {/* frameless window edge & corner resize handles + top move strip */}
+      {!fullscreen && inTauri && <WindowHandles />}
 
       {/* toolbar handle: the only place that reveals a hidden toolbar */}
       {connected && !!frameSize.w && !(toolbar || chat.unread > 0) && (
@@ -811,8 +857,18 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
           role="toolbar"
           aria-label="Session (Ctrl+Alt+Home to use it with the keyboard)"
           data-testid="toolbar"
-          className="drag pointer-events-auto mt-2 flex items-center gap-1 glass rounded-full border border-white/10 p-1 shadow-float"
-          data-tauri-drag-region
+          className="pointer-events-auto mt-2 flex cursor-grab items-center gap-1 glass rounded-full border border-white/10 p-1 shadow-float active:cursor-grabbing"
+          onMouseDown={(e) => {
+            if (e.button === 0 && inTauri && !(e.target as HTMLElement).closest("button")) {
+              e.preventDefault();
+              void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => {});
+            }
+          }}
+          onDoubleClick={(e) => {
+            if (inTauri && !(e.target as HTMLElement).closest("button")) {
+              void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().toggleMaximize()).catch(() => {});
+            }
+          }}
           // Local keyboard: arrows move along the toolbar and through an open menu.
           onKeyDown={(e) => {
             const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
@@ -822,49 +878,97 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
             bs[(bs.indexOf(document.activeElement as HTMLElement) + d + bs.length) % bs.length]?.focus();
           }}
         >
-          <div className="flex items-center gap-2 pl-2 pr-3" data-tauri-drag-region>
-            <span className={`h-2 w-2 rounded-full ${connected ? latencyColor : "bg-warn"}`} />
+          <div
+            className="flex cursor-grab select-none items-center gap-2 pl-2 pr-3 active:cursor-grabbing"
+            title={t("按住此处拖动窗口，双击最大化/还原", "Drag here to move window, double-click to maximize")}
+            onMouseDown={(e) => {
+              if (e.button === 0 && inTauri) {
+                e.preventDefault();
+                void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => {});
+              }
+            }}
+            onDoubleClick={() => {
+              if (inTauri) void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().toggleMaximize()).catch(() => {});
+            }}
+          >
+            <span className={`pointer-events-none h-2 w-2 rounded-full ${connected ? latencyColor : "bg-warn"}`} />
             {/* Narrow window: the name gives way so the toolbar fits (the window title has it too). */}
-            <span className="max-w-[180px] truncate text-caption font-normal max-[800px]:hidden" title={name}>
+            <span className="pointer-events-none max-w-[180px] truncate text-caption font-normal max-[800px]:hidden" title={name}>
               {name}
             </span>
             {secured && (
-              <span title={fingerprint ? `End-to-end encrypted\nPeer fingerprint: ${fingerprint}` : "End-to-end encrypted"} className="text-white/70">
+              <span title={fingerprint ? `End-to-end encrypted\nPeer fingerprint: ${fingerprint}` : "End-to-end encrypted"} className="pointer-events-none text-white/70">
                 <ShieldCheck size={14} />
               </span>
             )}
-            {route && <span className="rounded-[5px] bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white/70">{route}</span>}
-            {viewOnly && <span className="rounded-[5px] bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white/70">View only</span>}
+            {route && <span className="pointer-events-none rounded-[5px] bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white/70">{route}</span>}
+            {viewOnly && <span className="pointer-events-none rounded-[5px] bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white/70">{t("仅查看", "View only")}</span>}
             {local && (
-              <span role="status" data-testid="kbd-local" className="whitespace-nowrap rounded-sm bg-accent px-1.5 py-0.5 text-footnote text-on-accent">
-                Keyboard: this window, Esc to return
+              <span role="status" data-testid="kbd-local" className="pointer-events-none whitespace-nowrap rounded-sm bg-accent px-1.5 py-0.5 text-footnote text-on-accent">
+                {t("键盘已切至工具栏，按 Esc 返回远程", "Keyboard: this window, Esc to return")}
               </span>
             )}
           </div>
           <Sep />
           {info && info.displays.length > 1 && (
             <>
-              {info.displays.map((_, i) => (
-                <TB key={i} label={`Display ${i + 1}`} active={i === displayIdx} onClick={() => switchDisplay(i)}>
-                  <span className="text-caption font-semibold">{i + 1}</span>
-                </TB>
-              ))}
+              <div className="no-drag flex items-center gap-0.5 rounded-full bg-white/8 px-1 py-0.5" role="group" aria-label={t("多显示器切换", "Switch display")}>
+                <Monitor size={14} className="mx-1 text-white/60" />
+                {info.displays.map((d, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    aria-label={t(`显示器 ${i + 1}`, `Display ${i + 1}`)}
+                    title={t(`切换到显示器 ${i + 1}（${d.width}×${d.height}）`, `Display ${i + 1} (${d.width}×${d.height})`)}
+                    onClick={() => switchDisplay(i)}
+                    className={`no-drag flex h-7 items-center gap-1 rounded-full px-2.5 text-footnote font-semibold transition ${
+                      i === displayIdx ? "bg-accent text-on-accent" : "text-white/75 hover:bg-white/12 hover:text-white"
+                    }`}
+                  >
+                    <span>{t(`屏 ${i + 1}`, `${i + 1}`)}</span>
+                  </button>
+                ))}
+              </div>
               <Sep />
             </>
           )}
-          <TB label={fit === "fit" ? "Original size" : "Fit to window"} onClick={() => setFit(fit === "fit" ? "original" : "fit")}>
+          <TB label={fit === "fit" ? t("原始尺寸", "Original size") : t("适应窗口", "Fit to window")} onClick={() => setFit(fit === "fit" ? "original" : "fit")}>
             {fit === "fit" ? <Scan size={17} /> : <Expand size={17} />}
           </TB>
           <QualityMenu
             value={imageQuality}
             onChange={setQ}
+            fps={fpsCap}
+            onFps={(f) => {
+              setFpsCap(f);
+              invoke("session_fps", { key, fps: f }).then(
+                () => toast.show(t(`帧率上限已调整为 ${f} FPS`, `Frame rate ceiling: ${f} FPS`)),
+                () => {},
+              );
+            }}
+            i444={i444}
+            onI444={(on) => {
+              setI444(on);
+              invoke("session_i444", { key, enable: on }).then(
+                () => toast.show(on ? t("已开启 4:4:4 真彩清晰文字模式", "True-color 4:4:4 mode enabled") : t("已关闭 4:4:4 模式（恢复 4:2:0）", "True-color 4:4:4 mode disabled")),
+                () => {},
+              );
+            }}
+            codec={codecPref}
+            onCodec={(c) => {
+              setCodecPref(c);
+              invoke("session_codec", { key, codec: c }).then(
+                () => toast.show(t(`已切换视频编码偏好：${c === "auto" ? "自动" : c.toUpperCase()}`, `Codec preference: ${c}`)),
+                () => {},
+              );
+            }}
             sharpen={sharpen}
             onSharpen={(m) => {
               setSharpenState(m);
               saveSharpen(m);
             }}
           />
-          <TB label="Statistics" active={showStats} onClick={() => setShowStats(!showStats)}>
+          <TB label={t("性能统计", "Statistics")} active={showStats} onClick={() => setShowStats(!showStats)}>
             <Activity size={17} />
           </TB>
           {health && (
@@ -874,7 +978,7 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
           )}
           <Sep />
           {(chatOn || chat.msgs.length > 0) && (
-            <TB label={chat.unread ? `Chat (${chat.unread} unread)` : "Chat"} active={chat.open} onClick={() => setChat((c) => ({ ...c, open: !c.open, unread: 0 }))}>
+            <TB label={chat.unread ? t(`聊天（${chat.unread} 条未读）`, `Chat (${chat.unread} unread)`) : t("聊天", "Chat")} active={chat.open} onClick={() => setChat((c) => ({ ...c, open: !c.open, unread: 0 }))}>
               <MessageSquare size={17} />
               {chat.unread > 0 && (
                 <span data-testid="chat-unread" className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-danger px-1 text-footnote font-semibold leading-none text-on-accent">
@@ -883,12 +987,12 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
               )}
             </TB>
           )}
-          <TB label="Transfer files" onClick={() => act(api.openSession(peer, "file-transfer", key))}>
+          <TB label={t("文件传输", "Transfer files")} onClick={() => act(api.openSession(peer, "file-transfer", key))}>
             <FolderSync size={17} />
           </TB>
           {recMode !== "off" && (
             <TB
-              label={rec.state === "on" ? "Stop recording" : rec.state === "pending" ? "Waiting for the remote user to allow recording" : "Record session"}
+              label={rec.state === "on" ? t("停止录屏", "Stop recording") : rec.state === "pending" ? t("等待对方同意录屏", "Waiting for the remote user to allow recording") : t("录制会话", "Record session")}
               active={rec.state !== "idle"}
               onClick={toggleRecording}
             >
@@ -907,18 +1011,18 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
             onAgent={() => (setAsk(null), setAgentOpen(true))}
           />
           <Sep />
-          <TB label={fullscreen ? "Exit full screen" : "Full screen"} onClick={toggleFullscreen}>
+          <TB label={fullscreen ? t("退出全屏", "Exit full screen") : t("全屏显示", "Full screen")} onClick={toggleFullscreen}>
             {fullscreen ? <Minimize size={17} /> : <Maximize size={17} />}
           </TB>
-          <TB label="Minimize" onClick={minimize}>
+          <TB label={t("最小化", "Minimize")} onClick={minimize}>
             <Minus size={17} />
           </TB>
-          <TB label={pinned ? "Unpin toolbar" : "Pin toolbar"} onClick={() => setPinned(!pinned)}>
+          <TB label={pinned ? t("取消固定工具栏", "Unpin toolbar") : t("固定工具栏", "Pin toolbar")} onClick={() => setPinned(!pinned)}>
             {pinned ? <PinOff size={17} /> : <Pin size={17} />}
           </TB>
           <button
-            aria-label="Disconnect"
-            title="Disconnect"
+            aria-label={t("断开连接", "Disconnect")}
+            title={t("断开连接", "Disconnect")}
             onClick={() => act(closeWindow())}
             className="no-drag ml-1 grid h-9 w-9 place-items-center rounded-full bg-danger text-white transition hover:brightness-110"
           >
@@ -943,19 +1047,59 @@ function RemoteView({ sessionKey: key, peer, viewOnly }: { sessionKey: string; p
       {agentOpen && connected && <AgentDialog sessionKey={key} onClose={() => setAgentOpen(false)} />}
 
       {showStats && connected && (
-        <div className="animate-fade pointer-events-none absolute bottom-3 left-3 z-10 rounded-xl border border-white/10 bg-black/70 px-3.5 py-2.5 font-mono text-footnote leading-[1.7] text-white/85 backdrop-blur">
-          <Stat k="fps" v={vstats ? `${vstats.fps} shown / ${vstats.inFps} recv` : "–"} />
-          <Stat k="latency" v={delay != null ? `${delay} ms` : "–"} />
-          <Stat k="decode" v={vstats ? `${vstats.decodeMs} ms` : "–"} />
-          <Stat k="render" v={vstats ? `${vstats.renderMs} ms · sharpen ${vstats.sharpen}` : "–"} />
-          <Stat k="stall" v={vstats ? `${vstats.maxGapMs} ms max gap · ${vstats.keyRequests} key req · ${vstats.dropped} dropped` : "–"} />
-          <Stat k="codec" v={vstats?.codec || quality.codec || "–"} />
-          <Stat k="bitrate" v={quality.target_bitrate ? `${(quality.target_bitrate / 1000).toFixed(1)} Mbps` : "–"} />
-          <Stat k="speed" v={quality.speed ?? "–"} />
-          <Stat k="frame" v={vstats?.width ? `${vstats.width}×${vstats.height} (coded ${vstats.coded})` : "–"} />
-          <Stat k="route" v={route ?? "–"} />
-          <Stat k="encryption" v={secured == null ? "–" : secured ? "end-to-end" : "NONE"} />
-          {fingerprint && <Stat k="fingerprint" v={fingerprint.slice(0, 23)} />}
+        <div className="animate-fade pointer-events-auto absolute bottom-3 left-3 z-10 min-w-[290px] rounded-xl border border-white/10 bg-black/75 px-3.5 py-2.5 font-mono text-footnote leading-[1.7] text-white/85 backdrop-blur">
+          <div className="mb-1.5 flex items-center justify-between border-b border-white/10 pb-1 font-sans">
+            <span className="text-caption font-semibold text-white">{t("实时性能监控", "Live Performance")}</span>
+            <button
+              className="rounded-md bg-white/10 px-2 py-0.5 text-footnote text-white/80 transition hover:bg-white/20 hover:text-white"
+              onClick={() => {
+                const snap = [
+                  `RemotePilot 性能快照 (${new Date().toLocaleString()})`,
+                  `帧率: ${vstats ? `${vstats.fps} 显示 / ${vstats.inFps} 接收` : "–"}`,
+                  `网络延迟: ${delay != null ? `${delay} ms` : "–"}`,
+                  `解码耗时: ${vstats ? `${vstats.decodeMs} ms` : "–"}`,
+                  `渲染耗时: ${vstats ? `${vstats.renderMs} ms (锐化: ${vstats.sharpen})` : "–"}`,
+                  `卡顿/丢帧: ${vstats ? `最大间隔 ${vstats.maxGapMs} ms · 关键帧请求 ${vstats.keyRequests} · 丢帧 ${vstats.dropped}` : "–"}`,
+                  `视频编码: ${vstats?.codec || quality.codec || "–"} (偏好: ${codecPref} · 上限 ${fpsCap}Hz · 4:4:4 ${i444 ? "开" : "关"})`,
+                  `目标码率: ${quality.target_bitrate ? `${(quality.target_bitrate / 1000).toFixed(1)} Mbps` : "–"}`,
+                  `传输速率: ${quality.speed ?? "–"}`,
+                  `分辨率: ${vstats?.width ? `${vstats.width}×${vstats.height} (编码 ${vstats.coded})` : "–"}`,
+                  `连接链路: ${route ?? "–"}`,
+                  `端到端加密: ${secured == null ? "–" : secured ? "已启用" : "未启用"}`,
+                ].join("\n");
+                navigator.clipboard.writeText(snap).then(() => toast.show(t("性能快照已复制到剪贴板", "Performance snapshot copied")), () => {});
+              }}
+            >
+              {t("复制快照", "Copy")}
+            </button>
+          </div>
+          <Stat k={t("帧率", "fps")} v={vstats ? `${vstats.fps} ${t("显示", "shown")} / ${vstats.inFps} ${t("接收", "recv")}` : "–"} />
+          <Stat k={t("网络延迟", "latency")} v={delay != null ? `${delay} ms` : "–"} />
+          <Stat k={t("解码耗时", "decode")} v={vstats ? `${vstats.decodeMs} ms` : "–"} />
+          <Stat k={t("渲染耗时", "render")} v={vstats ? `${vstats.renderMs} ms · ${t("锐化", "sharpen")} ${vstats.sharpen}` : "–"} />
+          <Stat k={t("卡顿/丢帧", "stall")} v={vstats ? `${vstats.maxGapMs} ms · ${vstats.keyRequests} ${t("关键帧", "key")} · ${vstats.dropped} ${t("丢帧", "drop")}` : "–"} />
+          <Stat k={t("视频编码", "codec")} v={vstats?.codec || quality.codec || "–"} />
+          <Stat k={t("目标码率", "bitrate")} v={quality.target_bitrate ? `${(quality.target_bitrate / 1000).toFixed(1)} Mbps` : "–"} />
+          <Stat k={t("传输速率", "speed")} v={quality.speed ?? "–"} />
+          <Stat k={t("画面尺寸", "frame")} v={vstats?.width ? `${vstats.width}×${vstats.height} (${vstats.coded})` : "–"} />
+          <Stat
+            k={t("连接链路", "route")}
+            v={
+              route === "Direct (LAN)"
+                ? t("局域网直连 (LAN)", "Direct (LAN)")
+                : route === "Direct (IPv6)"
+                  ? t("IPv6 直连", "Direct (IPv6)")
+                  : route === "P2P"
+                    ? t("P2P 打洞直连", "P2P")
+                    : route === "Relay (UDP)"
+                      ? t("UDP 中继 (TURN)", "Relay (UDP)")
+                      : route === "Relay"
+                        ? t("WebSocket 中继", "Relay")
+                        : (route ?? "–")
+            }
+          />
+          <Stat k={t("加密状态", "encryption")} v={secured == null ? "–" : secured ? t("端到端加密", "end-to-end") : t("未加密", "NONE")} />
+          {fingerprint && <Stat k={t("设备指纹", "fingerprint")} v={fingerprint.slice(0, 23)} />}
         </div>
       )}
 
@@ -985,6 +1129,43 @@ async function setWindowTitle(t: string) {
   } catch {
     /* not in tauri */
   }
+}
+
+type ResizeDir = "East" | "North" | "NorthEast" | "NorthWest" | "South" | "SouthEast" | "SouthWest" | "West";
+
+/** Invisible edge/corner handles so the frameless Windows session window shows native resize cursors and drags smoothly from every border. */
+function WindowHandles() {
+  const startResize = (dir: ResizeDir) => (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startResizeDragging(dir)).catch(() => {});
+  };
+  const startMove = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => {});
+  };
+  const toggleMax = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().toggleMaximize()).catch(() => {});
+  };
+  return (
+    <>
+      {/* top drag bar (move window / double-click maximize) */}
+      <div aria-hidden="true" onMouseDown={startMove} onDoubleClick={toggleMax} className="absolute inset-x-3 top-0 z-10 h-3 cursor-move" />
+      {/* left / right / bottom resize edges */}
+      <div aria-hidden="true" onMouseDown={startResize("West")} className="absolute inset-y-3 left-0 z-30 w-1.5 cursor-ew-resize" />
+      <div aria-hidden="true" onMouseDown={startResize("East")} className="absolute inset-y-3 right-0 z-30 w-1.5 cursor-ew-resize" />
+      <div aria-hidden="true" onMouseDown={startResize("South")} className="absolute inset-x-3 bottom-0 z-30 h-1.5 cursor-ns-resize" />
+      {/* 4 corners */}
+      <div aria-hidden="true" onMouseDown={startResize("NorthWest")} className="absolute left-0 top-0 z-30 h-3 w-3 cursor-nwse-resize" />
+      <div aria-hidden="true" onMouseDown={startResize("NorthEast")} className="absolute right-0 top-0 z-30 h-3 w-3 cursor-nesw-resize" />
+      <div aria-hidden="true" onMouseDown={startResize("SouthWest")} className="absolute bottom-0 left-0 z-30 h-3 w-3 cursor-nesw-resize" />
+      <div aria-hidden="true" onMouseDown={startResize("SouthEast")} className="absolute bottom-0 right-0 z-30 h-3 w-3 cursor-nwse-resize" />
+    </>
+  );
 }
 
 function Sep() {
@@ -1028,6 +1209,7 @@ type KbdSettings = { dir: "pc-mac" | "mac-pc" | ""; shortcuts: boolean; system_k
 
 /** Keyboard: PC/Mac shortcut mapping, system keys (hook) and Alt+Tab. See docs/keyboard.md. */
 function KeyboardMenu({ kbd, mac, onChange, onForceQuit }: { kbd: KbdSettings; mac: boolean; onChange: (v: Partial<Record<"shortcuts" | "systemKeys" | "altTabRemote", boolean>>) => void; onForceQuit: () => void }) {
+  const { t } = useLang();
   const [open, setOpen] = useState(false);
   const item = (label: string, hint: string, on: boolean | null, run: () => void) => (
     <button
@@ -1049,16 +1231,16 @@ function KeyboardMenu({ kbd, mac, onChange, onForceQuit }: { kbd: KbdSettings; m
   );
   return (
     <div className="no-drag relative">
-      <TB label="Keyboard" active={open} expanded={open} onClick={() => setOpen(!open)}>
+      <TB label={t("键盘设置", "Keyboard")} active={open} expanded={open} onClick={() => setOpen(!open)}>
         <Keyboard size={17} />
       </TB>
       {open && (
         <div role="menu" className="animate-fade absolute right-0 top-11 z-30 max-h-[calc(100vh-7rem)] w-80 overflow-y-auto rounded-xl border border-white/10 bg-tile p-1 shadow-float" onMouseLeave={() => setOpen(false)}>
-          {kbd.dir === "pc-mac" && item("Windows shortcuts on the Mac", "Ctrl works as ⌘ (Ctrl+C, Ctrl+V…), the Win key as Control, Home/End, Ctrl+arrows like on Windows. Off: keys as on a Mac keyboard (e.g. for a terminal).", kbd.shortcuts, () => onChange({ shortcuts: !kbd.shortcuts }))}
-          {kbd.dir === "mac-pc" && item("Mac shortcuts on the PC", "⌘ works as Ctrl (⌘C, ⌘V…), Control as the Windows key, ⌘/⌥+arrows like on a Mac.", kbd.shortcuts, () => onChange({ shortcuts: !kbd.shortcuts }))}
-          {kbd.hook && item("Send system keys", "Win, Win+R, Alt+Space, Alt+Esc, Ctrl+Esc, Print go to the remote computer while this window is active. Ctrl+Alt+Home gives them back to this PC until you click into the picture.", kbd.system_keys, () => onChange({ systemKeys: !kbd.system_keys }))}
-          {kbd.hook && kbd.system_keys && item("Send Alt+Tab", "Off: Alt+Tab switches windows on this PC.", kbd.alt_tab_remote, () => onChange({ altTabRemote: !kbd.alt_tab_remote }))}
-          {mac && item("Send ⌘⌥Esc", "Force Quit Applications on the Mac (instead of Ctrl+Alt+Del)", null, onForceQuit)}
+          {kbd.dir === "pc-mac" && item(t("在 Mac 上使用 Windows 快捷键", "Windows shortcuts on the Mac"), t("Ctrl 映射为 ⌘（如 Ctrl+C/V），Win 键映射为 Control。", "Ctrl works as ⌘ (Ctrl+C, Ctrl+V…), the Win key as Control, Home/End, Ctrl+arrows like on Windows."), kbd.shortcuts, () => onChange({ shortcuts: !kbd.shortcuts }))}
+          {kbd.dir === "mac-pc" && item(t("在 PC 上使用 Mac 快捷键", "Mac shortcuts on the PC"), t("⌘ 映射为 Ctrl（如 ⌘C/⌘V），Control 映射为 Win 键。", "⌘ works as Ctrl (⌘C, ⌘V…), Control as the Windows key, ⌘/⌥+arrows like on a Mac."), kbd.shortcuts, () => onChange({ shortcuts: !kbd.shortcuts }))}
+          {kbd.hook && item(t("转发系统组合键", "Send system keys"), t("窗口激活时将 Win、Win+R、Alt+Space 等发送至远端；按 Ctrl+Alt+Home 可切回本机。", "Win, Win+R, Alt+Space, Alt+Esc, Ctrl+Esc, Print go to the remote computer while this window is active."), kbd.system_keys, () => onChange({ systemKeys: !kbd.system_keys }))}
+          {kbd.hook && kbd.system_keys && item(t("转发 Alt+Tab", "Send Alt+Tab"), t("关闭时 Alt+Tab 仅切换本机窗口。", "Off: Alt+Tab switches windows on this PC."), kbd.alt_tab_remote, () => onChange({ altTabRemote: !kbd.alt_tab_remote }))}
+          {mac && item(t("发送 ⌘⌥Esc", "Send ⌘⌥Esc"), t("在 Mac 上打开强制退出应用窗口", "Force Quit Applications on the Mac (instead of Ctrl+Alt+Del)"), null, onForceQuit)}
         </div>
       )}
     </div>
@@ -1067,6 +1249,7 @@ function KeyboardMenu({ kbd, mac, onChange, onForceQuit }: { kbd: KbdSettings; m
 
 /** Ctrl+Alt+Del, lock and restart: disruptive, so grouped, explained and (lock, restart) confirmed. */
 function ActionsMenu({ windows, service, adminOn, onCad, onElevate, onAsk, agent, onAgent }: { windows: boolean; service: boolean; adminOn: boolean | null; onCad: () => void; onElevate: () => void; onAsk: (a: "lock" | "restart") => void; agent: { disabled: boolean; hint: string }; onAgent: () => void }) {
+  const { t } = useLang();
   const [open, setOpen] = useState(false);
   const item = (label: string, hint: string, run: () => void, disabled = false) => (
     <button
@@ -1084,15 +1267,15 @@ function ActionsMenu({ windows, service, adminOn, onCad, onElevate, onAsk, agent
   );
   return (
     <div className="no-drag relative">
-      <TB label="Remote actions" active={open} expanded={open} onClick={() => setOpen(!open)}>
+      <TB label={t("远程操作", "Remote actions")} active={open} expanded={open} onClick={() => setOpen(!open)}>
         <MonitorCog size={17} />
       </TB>
       {open && (
         <div role="menu" className="animate-fade absolute right-0 top-11 z-30 w-72 overflow-hidden rounded-xl border border-white/10 bg-tile p-1 shadow-float" onMouseLeave={() => setOpen(false)}>
           {windows &&
             item(
-              "Send Ctrl+Alt+Del",
-              service ? "Opens the Windows security screen" : "Needs Tether installed on the remote PC. TetherQS cannot send it.",
+              t("发送 Ctrl+Alt+Del", "Send Ctrl+Alt+Del"),
+              service ? t("打开 Windows 安全选项界面", "Opens the Windows security screen") : t("需要远程电脑已安装 RemotePilot 系统服务。", "Needs RemotePilot installed on the remote PC. Quick support cannot send it."),
               onCad,
               !service,
             )}
@@ -1101,13 +1284,13 @@ function ActionsMenu({ windows, service, adminOn, onCad, onElevate, onAsk, agent
             !service &&
             adminOn !== null &&
             item(
-              "Request admin access",
-              adminOn ? "Admin access is on" : "The person at the remote computer confirms one Windows prompt (UAC). Then admin windows work.",
+              t("请求管理员权限", "Request admin access"),
+              adminOn ? t("已开启管理员权限", "Admin access is on") : t("对方确认一次 UAC 弹窗后即可控制管理员窗口。", "The person at the remote computer confirms one Windows prompt (UAC). Then admin windows work."),
               onElevate,
               adminOn,
             )}
-          {item("Lock screen…", service ? "Locks the remote computer" : "You will not be able to sign back in", () => onAsk("lock"))}
-          {item("Restart…", "Ends the session", () => onAsk("restart"))}
+          {item(t("锁定远程屏幕…", "Lock screen…"), service ? t("锁定远程计算机", "Locks the remote computer") : t("锁屏后将无法远程重新解锁", "You will not be able to sign back in"), () => onAsk("lock"))}
+          {item(t("重启远程电脑…", "Restart…"), t("将断开当前会话", "Ends the session"), () => onAsk("restart"))}
           {item(AGENT_MENU, agent.hint, onAgent, agent.disabled)}
         </div>
       )}
@@ -1116,40 +1299,79 @@ function ActionsMenu({ windows, service, adminOn, onCad, onElevate, onAsk, agent
 }
 
 function ConfirmAction({ what, windows, service, onCancel, onConfirm }: { what: "lock" | "restart"; windows: boolean; service: boolean; onCancel: () => void; onConfirm: () => void }) {
+  const { t } = useLang();
   const lock = what === "lock";
-  const title = lock ? "Lock the remote screen?" : "Restart the remote device?";
+  const title = lock ? t("确认锁定远程屏幕？", "Lock the remote screen?") : t("确认重启远程电脑？", "Restart the remote device?");
   const text = lock
     ? service
-      ? "The remote computer locks. Its user signs back in; you see the lock screen and can type the password if you know it."
+      ? t("远程电脑将立即锁屏，您可在锁屏界面输入密码重新登录。", "The remote computer locks. Its user signs back in; you see the lock screen and can type the password if you know it.")
       : windows
-        ? "Tether is not installed as a service on the remote PC (TetherQS): you will not see the lock screen and cannot sign back in. Only the person at the computer can unlock it."
-        : "You may not be able to see the lock screen or sign back in remotely. The person at the computer may have to unlock it."
+        ? t("远程电脑未安装 RemotePilot 系统服务：锁屏后您将看不到登录界面，需对方本人在电脑前解锁。", "RemotePilot is not installed as a service on the remote PC: you will not see the lock screen and cannot sign back in. Only the person at the computer can unlock it.")
+        : t("锁屏后可能无法远程查看登录界面，需对方在电脑前解锁。", "You may not be able to see the lock screen or sign back in remotely. The person at the computer may have to unlock it.")
     : service
-      ? "The session ends. Tether starts again with the computer; reconnect once it is back."
-      : "The session ends. TetherQS does not start again by itself: the person at the computer has to start it and tell you the new password.";
+      ? t("当前会话将断开，RemotePilot 会随系统重启自动上线，稍后重连即可。", "The session ends. RemotePilot starts again with the computer; reconnect once it is back.")
+      : t("当前会话将断开，便携端重启后不会自启，需对方重新打开。", "The session ends. Quick support does not start again by itself: the person at the computer has to start it and tell you the new password.");
   return (
     <div role="dialog" aria-label={title} className="animate-rise absolute left-1/2 top-16 z-30 w-[360px] -translate-x-1/2 rounded-2xl border border-white/10 glass p-4 text-center shadow-float">
       <div className="text-callout font-semibold">{title}</div>
       <div className={`mt-1 text-caption ${service ? "text-white/60" : "text-warn"}`}>{text}</div>
       <div className="mt-4 flex justify-center gap-2">
         <Button variant="ghost" size="sm" className="!text-white/70 hover:!bg-white/10" autoFocus onClick={onCancel}>
-          Cancel
+          {t("取消", "Cancel")}
         </Button>
         <Button variant="primary" size="sm" onClick={onConfirm}>
-          {lock ? (service ? "Lock" : "Lock anyway") : service ? "Restart" : "Restart anyway"}
+          {lock ? (service ? t("立即锁屏", "Lock") : t("仍要锁屏", "Lock anyway")) : service ? t("立即重启", "Restart") : t("仍要重启", "Restart anyway")}
         </Button>
       </div>
     </div>
   );
 }
 
-function QualityMenu({ value, onChange, sharpen, onSharpen }: { value: string; onChange: (v: string) => void; sharpen: SharpenMode; onSharpen: (m: SharpenMode) => void }) {
+const CODEC_PREFS = [
+  { value: "auto", zh: "自动", en: "Auto" },
+  { value: "h264", zh: "H.264", en: "H.264" },
+  { value: "h265", zh: "H.265", en: "H.265" },
+  { value: "vp9", zh: "VP9", en: "VP9" },
+  { value: "av1", zh: "AV1", en: "AV1" },
+] as const;
+
+const FPS_CAPS = [30, 60, 90, 120] as const;
+
+function QualityMenu({
+  value,
+  onChange,
+  fps,
+  onFps,
+  i444,
+  onI444,
+  codec,
+  onCodec,
+  sharpen,
+  onSharpen,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  fps: number;
+  onFps: (f: number) => void;
+  i444: boolean;
+  onI444: (on: boolean) => void;
+  codec: string;
+  onCodec: (c: string) => void;
+  sharpen: SharpenMode;
+  onSharpen: (m: SharpenMode) => void;
+}) {
+  const { t } = useLang();
   const [open, setOpen] = useState(false);
-  const cur = QUALITY.find((q) => q.value === value) ?? QUALITY[1];
+  const qLabels: Record<string, { label: string; hint: string }> = {
+    best: { label: t("超清文字", "Sharp text"), hint: t("最高画质，适合办公阅读", "Best image quality") },
+    balanced: { label: t("均衡模式", "Balanced"), hint: t("兼顾清晰度与流畅度", "Quality and speed") },
+    low: { label: t("流畅优先", "Fast"), hint: t("更低带宽与更低延迟", "Lower bandwidth") },
+  };
+  const cur = qLabels[value] ?? qLabels.balanced;
   return (
     <div className="no-drag relative">
       <button
-        title="Image quality"
+        title={t("画面质量、帧率与编码", "Image quality, FPS & codec")}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         className="flex h-9 items-center gap-1.5 rounded-full px-3 text-caption text-white/75 transition hover:bg-white/10 hover:text-white"
@@ -1159,8 +1381,10 @@ function QualityMenu({ value, onChange, sharpen, onSharpen }: { value: string; o
         <ChevronDown size={14} />
       </button>
       {open && (
-        <div className="animate-fade absolute left-0 top-11 w-56 overflow-hidden rounded-xl border border-white/10 bg-tile p-1 shadow-float" onMouseLeave={() => setOpen(false)}>
-          {QUALITY.map((q) => (
+        <div className="animate-fade absolute left-0 top-11 w-64 overflow-hidden rounded-xl border border-white/10 bg-tile p-1 shadow-float" onMouseLeave={() => setOpen(false)}>
+          {QUALITY.map((q) => {
+            const ql = qLabels[q.value] ?? q;
+            return (
             <button
               key={q.value}
               onClick={() => {
@@ -1169,12 +1393,56 @@ function QualityMenu({ value, onChange, sharpen, onSharpen }: { value: string; o
               }}
               className={`flex w-full flex-col items-start rounded-lg px-3 py-2 text-left transition hover:bg-white/10 ${q.value === value ? "bg-white/10" : ""}`}
             >
-              <span className="text-caption font-normal">{q.label}</span>
-              <span className="text-footnote text-white/50">{q.hint}</span>
+              <span className="text-caption font-normal">{ql.label}</span>
+              <span className="text-footnote text-white/50">{ql.hint}</span>
             </button>
-          ))}
-          <div className="mx-3 mb-1 mt-2 border-t border-white/10 pt-2 text-footnote text-white/50">Sharpening</div>
-          <div className="flex gap-1 px-2 pb-1" role="radiogroup" aria-label="Sharpening">
+            );
+          })}
+          <div className="mx-3 mb-1 mt-2 border-t border-white/10 pt-2 text-footnote text-white/50">{t("帧率上限 (FPS / Hz)", "Frame rate ceiling")}</div>
+          <div className="grid grid-cols-4 gap-1 px-2 pb-1" role="radiogroup" aria-label={t("帧率上限", "Frame rate ceiling")}>
+            {FPS_CAPS.map((f) => (
+              <button
+                key={f}
+                role="radio"
+                aria-checked={f === fps}
+                onClick={() => onFps(f)}
+                className={`rounded-lg px-1 py-1.5 text-footnote transition hover:bg-white/10 ${f === fps ? "bg-accent text-on-accent" : "text-white/70"}`}
+              >
+                {f}Hz
+              </button>
+            ))}
+          </div>
+          <div className="mx-3 mt-1.5 flex items-center justify-between border-t border-white/10 py-2">
+            <div>
+              <div className="text-caption text-white/90">{t("4:4:4 真彩清晰文字", "4:4:4 Crisp Text")}</div>
+              <div className="text-[11px] text-white/45">{t("无损色度，字体更锐利", "Full chroma, sharper fonts")}</div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={i444}
+              onClick={() => onI444(!i444)}
+              className={`relative h-5 w-9 shrink-0 rounded-full transition ${i444 ? "bg-accent" : "bg-white/20"}`}
+            >
+              <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${i444 ? "left-4" : "left-0.5"}`} />
+            </button>
+          </div>
+          <div className="mx-3 mb-1 border-t border-white/10 pt-2 text-footnote text-white/50">{t("视频编码（支持 NVENC 硬编）", "Video codec")}</div>
+          <div className="grid grid-cols-5 gap-1 px-2 pb-1" role="radiogroup" aria-label={t("视频编码", "Video codec")}>
+            {CODEC_PREFS.map((c) => (
+              <button
+                key={c.value}
+                role="radio"
+                aria-checked={c.value === codec}
+                onClick={() => onCodec(c.value)}
+                className={`rounded-lg px-1 py-1.5 text-footnote transition hover:bg-white/10 ${c.value === codec ? "bg-accent text-on-accent" : "text-white/70"}`}
+              >
+                {t(c.zh, c.en)}
+              </button>
+            ))}
+          </div>
+          <div className="mx-3 mb-1 mt-2 border-t border-white/10 pt-2 text-footnote text-white/50">{t("画面锐化", "Sharpening")}</div>
+          <div className="flex gap-1 px-2 pb-1" role="radiogroup" aria-label={t("画面锐化", "Sharpening")}>
             {SHARPEN_MODES.map((m) => (
               <button
                 key={m}
@@ -1184,7 +1452,7 @@ function QualityMenu({ value, onChange, sharpen, onSharpen }: { value: string; o
                 onClick={() => onSharpen(m)}
                 className={`flex-1 rounded-lg px-2 py-1.5 text-caption transition hover:bg-white/10 ${m === sharpen ? "bg-white/10 text-white" : "text-white/70"}`}
               >
-                {SHARPEN[m].label}
+                {m === "off" ? t("关", "Off") : m === "auto" ? t("自动", "Auto") : t("强", "Strong")}
               </button>
             ))}
           </div>
@@ -1195,6 +1463,7 @@ function QualityMenu({ value, onChange, sharpen, onSharpen }: { value: string; o
 }
 
 function Overlay({ phase, name, peer, sessionKey: key, hostMissing, onLogin }: { phase: Phase; name: string; peer: string; sessionKey: string; hostMissing: string[]; onLogin: () => void }) {
+  const { t } = useLang();
   const [pw, setPw] = useState("");
   const [remember, setRemember] = useState(false);
   const close = closeWindow;
@@ -1219,7 +1488,7 @@ function Overlay({ phase, name, peer, sessionKey: key, hostMissing, onLogin }: {
                 {phase.text}
               </div>
               <Button variant="ghost" size="sm" className="!text-white/60 hover:!bg-white/10" onClick={close}>
-                Cancel
+                {t("取消", "Cancel")}
               </Button>
             </div>
           )}
@@ -1238,10 +1507,10 @@ function Overlay({ phase, name, peer, sessionKey: key, hostMissing, onLogin }: {
               }}
             >
               <label className="text-caption text-white/60" htmlFor="pw">
-                {phase.wrong ? <span className="text-danger">Wrong password, try again</span> : "Enter the one-time password shown on the remote device"}
+                {phase.wrong ? <span className="text-danger">{t("密码错误，请重试", "Wrong password, try again")}</span> : t("请输入对方设备上显示的临时或固定密码", "Enter the one-time password shown on the remote device")}
               </label>
               {phase.why && <p className="mt-1 text-footnote text-white/70">{phase.why}</p>}
-              <p className="mt-1 text-footnote text-white/45">Or ask the person there to click Accept: that lets you in without a password, and this window continues by itself.</p>
+              <p className="mt-1 text-footnote text-white/45">{t("也可请对方直接点击“接受”，无需密码即可进入，此窗口会自动继续。", "Or ask the person there to click Accept: that lets you in without a password, and this window continues by itself.")}</p>
               <input
                 id="pw"
                 type="password"
@@ -1252,14 +1521,14 @@ function Overlay({ phase, name, peer, sessionKey: key, hostMissing, onLogin }: {
               />
               <label className="mt-3 flex items-center gap-2 text-caption text-white/60">
                 <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="accent-[var(--accent)]" />
-                Remember password for this device
+                {t("记住此设备的密码", "Remember password for this device")}
               </label>
               <div className="mt-5 flex gap-2">
                 <Button type="button" variant="ghost" className="flex-1 !text-white/70 hover:!bg-white/10" onClick={close}>
-                  Cancel
+                  {t("取消", "Cancel")}
                 </Button>
                 <Button type="submit" variant="primary" className="flex-1" disabled={!pw}>
-                  Connect
+                  {t("连接", "Connect")}
                 </Button>
               </div>
             </form>
@@ -1271,11 +1540,11 @@ function Overlay({ phase, name, peer, sessionKey: key, hostMissing, onLogin }: {
               <div className="mt-1.5 text-caption leading-relaxed text-white/65">{phase.text}</div>
               <div className="mt-6 flex justify-center gap-2">
                 <Button variant="ghost" className="!text-white/70 hover:!bg-white/10" onClick={close}>
-                  Close
+                  {t("关闭", "Close")}
                 </Button>
                 {phase.retry !== false && (
                   <Button variant="primary" onClick={() => invoke("session_reconnect", { key, forceRelay: false })}>
-                    Try again
+                    {t("重试", "Try again")}
                   </Button>
                 )}
               </div>
@@ -1289,6 +1558,7 @@ function Overlay({ phase, name, peer, sessionKey: key, hostMissing, onLogin }: {
 
 /** Connected, no picture yet. A Mac without Screen Recording permission never sends one. */
 function FirstImage({ hostMissing }: { hostMissing: string[] }) {
+  const { lang, t } = useLang();
   const [late, setLate] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setLate(true), 8000);
@@ -1298,12 +1568,23 @@ function FirstImage({ hostMissing }: { hostMissing: string[] }) {
   return (
     <div className="mt-8 flex flex-col items-center gap-4">
       <Spinner />
-      <div className="text-caption text-white/70">{screen ? "The Mac does not share its screen yet" : "Waiting for the first image…"}</div>
+      <div className="text-caption text-white/70">{screen ? t("对方 Mac 尚未授权屏幕录制", "The Mac does not share its screen yet") : t("正在等待首帧画面…", "Waiting for the first image…")}</div>
       {(screen || late) && (
         <div role="status" className="max-w-[420px] rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-left text-footnote leading-relaxed text-white/70">
-          {screen ? "The Mac has not allowed Tether to record its screen. " : "Still no picture. If the remote computer is a Mac, it probably has not allowed Tether to record its screen. "}
-          Ask the person there to open <b className="font-semibold text-white/85">System Settings → Privacy &amp; Security → Screen &amp; System Audio Recording</b> and switch Tether on
-          {hostMissing.includes("accessibility") ? <> (and Tether under <b className="font-semibold text-white/85">Accessibility</b>, for mouse and keyboard)</> : null}. If it is already on, it belongs to an older version: the warning in the Mac app has a Fix button that clears it. Then quit and reopen the app there and connect again.
+          {lang === "zh-CN" ? (
+            <>
+              {screen ? "对方 Mac 尚未允许 RemotePilot 录制屏幕。" : "仍未收到画面。如果对方是 Mac，可能尚未允许 RemotePilot 录制屏幕。"}
+              请让对方打开 <b className="font-semibold text-white/85">系统设置 → 隐私与安全性 → 录屏与系统录音</b> 并开启 RemotePilot
+              {hostMissing.includes("accessibility") ? <>（同时在 <b className="font-semibold text-white/85">辅助功能</b> 中开启 RemotePilot 以允许键鼠控制）</> : null}
+              ，然后退出并重新打开应用再次连接。
+            </>
+          ) : (
+            <>
+              {screen ? "The Mac has not allowed RemotePilot to record its screen. " : "Still no picture. If the remote computer is a Mac, it probably has not allowed RemotePilot to record its screen. "}
+              Ask the person there to open <b className="font-semibold text-white/85">System Settings → Privacy &amp; Security → Screen &amp; System Audio Recording</b> and switch RemotePilot on
+              {hostMissing.includes("accessibility") ? <> (and RemotePilot under <b className="font-semibold text-white/85">Accessibility</b>, for mouse and keyboard)</> : null}. If it is already on, it belongs to an older version: the warning in the Mac app has a Fix button that clears it. Then quit and reopen the app there and connect again.
+            </>
+          )}
         </div>
       )}
     </div>
@@ -1316,15 +1597,16 @@ function Spinner() {
 
 /** Over the dimmed last frame while the session reconnects on its own. */
 function ReconnectOverlay({ attempt, text }: { attempt: number; text: string }) {
+  const { t } = useLang();
   const close = closeWindow;
   return (
     <div className="absolute inset-0 grid place-items-center p-6">
       <div role="status" className="animate-rise flex w-[320px] max-w-full flex-col items-center gap-3 rounded-2xl border border-white/10 glass p-6 text-center shadow-float">
         <Spinner />
-        <div className="text-callout font-semibold">Reconnecting… (attempt {attempt})</div>
+        <div className="text-callout font-semibold">{t(`正在重连…（第 ${attempt} 次）`, `Reconnecting… (attempt ${attempt})`)}</div>
         {text && <div className="text-caption text-white/60">{text}</div>}
         <Button variant="ghost" size="sm" className="!text-white/60 hover:!bg-white/10" onClick={close}>
-          Disconnect
+          {t("断开连接", "Disconnect")}
         </Button>
       </div>
     </div>
@@ -1374,6 +1656,7 @@ function HealthPanel({ h, shifted, onClose }: { h: Host; shifted: boolean; onClo
 
 /** `onSend` resolves to whether the message went out (a refused one stays in the field). */
 function ChatPanel({ msgs, onSend, onClose }: { msgs: { me: boolean; text: string }[]; onSend: (t: string) => Promise<boolean>; onClose: () => void }) {
+  const { t } = useLang();
   const [v, setV] = useState("");
   const end = useRef<HTMLDivElement>(null);
   // Braces: scrollIntoView returns a Promise in current WebView2, which React would call as cleanup.
@@ -1383,13 +1666,13 @@ function ChatPanel({ msgs, onSend, onClose }: { msgs: { me: boolean; text: strin
   return (
     <div className="animate-rise absolute bottom-3 right-3 z-20 flex h-[min(380px,calc(100%-72px))] w-[320px] flex-col overflow-hidden rounded-2xl border border-white/10 glass shadow-float">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
-        <span className="text-caption font-normal">Chat</span>
-        <IconButton label="Close chat" onClick={onClose} className="!text-white/60 hover:!bg-white/10">
+        <span className="text-caption font-normal">{t("聊天", "Chat")}</span>
+        <IconButton label={t("关闭聊天", "Close chat")} onClick={onClose} className="!text-white/60 hover:!bg-white/10">
           <X size={16} />
         </IconButton>
       </div>
       <div className="flex-1 space-y-2 overflow-y-auto p-3">
-        {msgs.length === 0 && <div className="pt-10 text-center text-caption text-white/40">Messages appear on the remote screen.</div>}
+        {msgs.length === 0 && <div className="pt-10 text-center text-caption text-white/40">{t("消息会实时显示在对方屏幕上。", "Messages appear on the remote screen.")}</div>}
         {msgs.map((m, i) => (
           <div key={i} className={`flex ${m.me ? "justify-end" : ""}`}>
             <div className={`max-w-[80%] rounded-2xl px-3 py-1.5 text-caption ${m.me ? "bg-accent text-on-accent" : "bg-white/10"}`}>{m.text}</div>
@@ -1401,12 +1684,12 @@ function ChatPanel({ msgs, onSend, onClose }: { msgs: { me: boolean; text: strin
         className="flex gap-2 border-t border-white/10 p-2"
         onSubmit={(e) => {
           e.preventDefault();
-          const t = v.trim();
-          if (t) void onSend(t).then((ok) => ok && setV(""));
+          const msg = v.trim();
+          if (msg) void onSend(msg).then((ok) => ok && setV(""));
         }}
       >
-        <input value={v} onChange={(e) => setV(e.target.value)} placeholder="Message" aria-label="Message" className="h-9 flex-1 rounded-xl bg-white/5 px-3 text-caption text-white outline-none placeholder:text-white/35" />
-        <button aria-label="Send" className="grid h-9 w-9 place-items-center rounded-full bg-accent text-on-accent">
+        <input value={v} onChange={(e) => setV(e.target.value)} placeholder={t("输入消息…", "Message")} aria-label={t("消息", "Message")} className="h-9 flex-1 rounded-xl bg-white/5 px-3 text-caption text-white outline-none placeholder:text-white/35" />
+        <button aria-label={t("发送", "Send")} className="grid h-9 w-9 place-items-center rounded-full bg-accent text-on-accent">
           <Send size={15} />
         </button>
       </form>
