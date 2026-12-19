@@ -51,10 +51,16 @@ if ($LASTEXITCODE -ne 0) { throw "前端构建失败" }
 .\node_modules\.bin\vitest.cmd run
 if ($LASTEXITCODE -ne 0) { throw "前端 Vitest 测试失败" }
 
-Write-Output "=== [3/5] Rust 全量单元测试 ==="
+Write-Output "=== [3/5] Rust 全量单元测试（隔离模式，不连接生产服务器）==="
 Set-Location (Join-Path $desktopDir "src-tauri")
-cargo test --locked --offline --target x86_64-pc-windows-msvc -j 10
-if ($LASTEXITCODE -ne 0) { throw "Rust 单元测试失败" }
+$savedServer = $env:TETHER_SERVER
+Remove-Item Env:TETHER_SERVER -ErrorAction SilentlyContinue
+try {
+    cargo test --locked --offline --target x86_64-pc-windows-msvc -j 10
+    if ($LASTEXITCODE -ne 0) { throw "Rust 单元测试失败" }
+} finally {
+    $env:TETHER_SERVER = $savedServer
+}
 
 Write-Output "=== [4/5] 构建 Windows x64 Release 与 NSIS 安装包 ==="
 Set-Location $desktopDir

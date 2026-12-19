@@ -5,7 +5,7 @@
 # 用法（默认配合 Lucky 单条反代，内部 Caddy 监听 127.0.0.1:21180，不占 443）：
 #   sudo bash install-vps-ghcr.sh <您的域名>
 # 示例：
-#   sudo bash install-vps-ghcr.sh rp.bzzp.de
+#   sudo bash install-vps-ghcr.sh <your-domain.example.com>
 # 可选环境变量：
 #   TARGET_DIR=/docker/remotePilot   # 安装目录（默认 /docker/remotePilot）
 #   LUCKY_PORT=21180                 # 内部反代端口（设为 0 则使用内置 Caddy 占用 443）
