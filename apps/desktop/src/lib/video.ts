@@ -261,9 +261,10 @@ export class KeyRecovery {
 }
 
 /** Watchdog (Session): pictures go into the decoder but none come out for STALL_MS (at least
- * STALL_FRAMES of them), or none come from native decoding NATIVE_MS after switching to it. */
+ * STALL_FRAMES of them, or even 1 frame when the very first picture has never been drawn yet),
+ * or none come from native decoding NATIVE_MS after switching to it. */
 export const STALL_MS = 3000;
-export const STALL_FRAMES = 10;
+export const STALL_FRAMES = 4;
 export const NATIVE_MS = 5000;
 
 /** stage 0: WebCodecs watched; 1: switched to native decoding, a picture is due (`since`);
@@ -292,7 +293,10 @@ export function watchdog(w: Watch, fed: number, drawn: number, now: number, acti
   s.stalled += fed - w.fed;
   if (s.stalled === 0) return [s, null];
   s.since ??= now;
-  if (s.stalled >= STALL_FRAMES && now - s.since >= STALL_MS) return [{ ...s, stage: 1, stalled: 0, since: now }, "native"];
+  // On initial connect (drawn === 0), an idle desktop only sends 1-2 frames: waiting for
+  // STALL_FRAMES would leave the viewer frozen forever if WebCodecs drops the first keyframe.
+  const minFrames = drawn === 0 ? 1 : STALL_FRAMES;
+  if (s.stalled >= minFrames && now - s.since >= STALL_MS) return [{ ...s, stage: 1, stalled: 0, since: now }, "native"];
   return [s, null];
 }
 
@@ -682,9 +686,12 @@ export class VideoPipeline {
   }
 
   /** A connection to the host is up (the first one or a new one): what the host listed as held
-   * was for the connection before. Not left to `resync`, which only some reconnects pass through. */
+   * was for the connection before. Expect the initial key frame right away so if it is lost or
+   * the host screen is idle, KeyRecovery asks for a refresh after KEY_RETRY_MS instead of freezing. */
   connected() {
     this.exactRows.reconnect();
+    this.key.expect(performance.now());
+    this.startKeyRetry();
   }
 
   /** The host's size of the shown display (peer_info), used to size frames (see renderSize). */

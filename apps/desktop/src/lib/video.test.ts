@@ -110,10 +110,14 @@ describe("watchdog", () => {
     expect(r.w.stage).toBe(0);
   });
 
-  it("needs enough frames, not just time", () => {
-    // A frame or two fed with nothing drawn and then a still screen: below STALL_FRAMES.
-    const [w] = watchdog(WATCH0, STALL_FRAMES - 1, 0, 1000, true);
-    expect(run(w, 30, 0, false, 1000).acts).toEqual([]);
+  it("recovers quickly when the very first frame stalls, and needs enough frames mid-session", () => {
+    // First picture never drawn (idle desktop sends only 1 keyframe): must recover after STALL_MS.
+    const [w0] = watchdog(WATCH0, 1, 0, 1000, true);
+    expect(run(w0, STALL_MS / 1000, 0, false, 1000).acts).toEqual([`${STALL_MS / 1000}:native`]);
+    // Mid-session (picture already drawn): a frame or two below STALL_FRAMES does not false-trigger.
+    const live = run(WATCH0, 5, 30, true).w;
+    const [w1] = watchdog(live, live.fed + STALL_FRAMES - 1, live.drawn, 6000, true);
+    expect(run(w1, 30, 0, false, 6000).acts).toEqual([]);
   });
 
   it("does nothing while inactive (connecting, reconnecting, view-only) and restarts its clocks", () => {

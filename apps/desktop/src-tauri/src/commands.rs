@@ -536,7 +536,7 @@ fn session_fps(key: String, fps: i32) -> R<()> {
 }
 
 #[tauri::command]
-fn session_i444(key: String, enable: bool) -> R<()> {
+fn session_i444(key: String, enable: bool, refresh: Option<bool>) -> R<()> {
     hbb_common::log::info!("i444 true-color mode {enable} requested by the viewer");
     with_session(&key, |s| {
         let want = if enable { "Y" } else { "" };
@@ -554,7 +554,8 @@ fn session_i444(key: String, enable: bool) -> R<()> {
         s.set_option("i444".to_owned(), want.to_owned());
         s.update_supported_decodings();
         // Force an immediate encoder switch & keyframe when toggled mid-session (even on a still screen).
-        if changed {
+        // Skip redundant refresh during initial peer_info handshake to avoid restarting a warming encoder.
+        if changed && refresh.unwrap_or(true) {
             s.refresh_video(0);
         }
     })
@@ -729,13 +730,13 @@ fn session_webcodecs_failed(key: String, codec: u8, display: i32) -> R<()> {
 }
 
 #[tauri::command]
-fn session_codec(key: String, codec: String) -> R<()> {
+fn session_codec(key: String, codec: String, refresh: Option<bool>) -> R<()> {
     hbb_common::log::info!("codec preference {codec} requested by the viewer");
     with_session(&key, |s| {
         let changed = s.get_option("codec-preference".to_owned()) != codec;
         s.set_option("codec-preference".to_owned(), codec);
         s.update_supported_decodings();
-        if changed {
+        if changed && refresh.unwrap_or(true) {
             s.refresh_video(0);
         }
     })

@@ -20,6 +20,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  RefreshCw,
   Scan,
   Send,
   ShieldCheck,
@@ -545,12 +546,13 @@ function RemoteView({
           onLabel?.(lbl);
           if (activeRef.current) setWindowTitle(`${lbl} — RemotePilot`);
           invoke("session_apply_fluxrt", { key });
-          // Restore per-device remembered streaming preferences; default i444=false keeps fast GPU H.265 + lossless still text.
+          // Restore per-device remembered streaming preferences without triggering redundant
+          // mid-handshake encoder restarts (`refresh: false`).
           const pref = savedPrefs.current;
           if (pref.quality) invoke("session_quality", { key, quality: pref.quality }).catch(() => {});
           if (pref.fps) invoke("session_fps", { key, fps: pref.fps }).catch(() => {});
-          invoke("session_i444", { key, enable: pref.i444 === true }).catch(() => {});
-          if (pref.codec) invoke("session_codec", { key, codec: pref.codec }).catch(() => {});
+          invoke("session_i444", { key, enable: pref.i444 === true, refresh: false }).catch(() => {});
+          if (pref.codec) invoke("session_codec", { key, codec: pref.codec, refresh: false }).catch(() => {});
           if (p.displays?.length) {
             const i = Math.min(p.current_display ?? 0, p.displays.length - 1);
             setDisplayIdx(i);
@@ -1314,6 +1316,12 @@ function RemoteView({
           setSharpenState(m);
           savePeerPrefs(peer, { sharpen: m });
           saveSharpen(m);
+        }}
+        onRefreshFrame={() => {
+          pipeRef.current?.resync();
+          invoke("session_refresh", { key, display: displayIdxRef.current })
+            .then(() => toast.show(t("已请求重新刷新画面关键帧…", "Refreshing remote picture…"), 2200))
+            .catch(() => {});
         }}
       />
       <ActionsMenu
@@ -2161,6 +2169,7 @@ function DisplayMenu({
   onCodec,
   sharpen,
   onSharpen,
+  onRefreshFrame,
 }: {
   open: boolean;
   onToggle: () => void;
@@ -2188,6 +2197,7 @@ function DisplayMenu({
   onCodec: (c: string) => void;
   sharpen: SharpenMode;
   onSharpen: (m: SharpenMode) => void;
+  onRefreshFrame: () => void;
 }) {
   const { t } = useLang();
   const [resOpen, setResOpen] = useState(false);
@@ -2417,6 +2427,19 @@ function DisplayMenu({
                 {m === "off" ? t("关", "Off") : m === "auto" ? t("自动", "Auto") : t("强", "Strong")}
               </button>
             ))}
+          </div>
+          <div className="mt-2 border-t border-white/10 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onRefreshFrame();
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-white/8 py-1.5 text-footnote text-white/85 transition hover:bg-white/15"
+            >
+              <RefreshCw size={12} />
+              <span>{t("刷新画面（重新请求关键帧）", "Refresh picture (key frame)")}</span>
+            </button>
           </div>
         </div>
       )}
