@@ -14,6 +14,8 @@ use tauri::{
 
 #[derive(Serialize, Clone)]
 struct Evt<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session: Option<&'a str>,
     name: &'a str,
     payload: Value,
 }
@@ -21,6 +23,8 @@ struct Evt<'a> {
 pub struct TauriSink {
     app: AppHandle,
     video: Mutex<HashMap<String, Channel<InvokeResponseBody>>>,
+    /// Session key -> Tauri webview window label (supports multiple session tabs in one window).
+    session_windows: Mutex<HashMap<String, String>>,
     /// Current incoming connections, so a CM window that loads after the first event still
     /// shows the pending request.
     cm_clients: Mutex<Vec<Value>>,
@@ -40,6 +44,7 @@ pub fn install(app: AppHandle) -> Arc<TauriSink> {
             Arc::new(TauriSink {
                 app,
                 video: Default::default(),
+                session_windows: Default::default(),
                 cm_clients: Default::default(),
                 pending_passwords: Default::default(),
                 pending_logins: Default::default(),
@@ -60,12 +65,35 @@ pub fn session_label(key: &str) -> String {
 }
 
 impl TauriSink {
+    pub fn bind_window(&self, key: &str, label: &str) {
+        self.session_windows.lock().unwrap().insert(key.to_owned(), label.to_owned());
+    }
+
+    pub fn sessions_in_window(&self, label: &str) -> Vec<String> {
+        self.session_windows
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|(k, v)| (v == label).then(|| k.clone()))
+            .collect()
+    }
+
+    fn window_for(&self, key: &str) -> String {
+        self.session_windows
+            .lock()
+            .unwrap()
+            .get(key)
+            .cloned()
+            .unwrap_or_else(|| session_label(key))
+    }
+
     pub fn attach_video(&self, key: &str, ch: Channel<InvokeResponseBody>) {
         self.video.lock().unwrap().insert(key.to_owned(), ch);
     }
 
     pub fn detach_video(&self, key: &str) {
         self.video.lock().unwrap().remove(key);
+        self.session_windows.lock().unwrap().remove(key);
         self.rgba_in_flight.lock().unwrap().remove(key);
     }
 
@@ -108,9 +136,9 @@ impl UiSink for TauriSink {
             return;
         }
         let _ = self.app.emit_to(
-            EventTarget::webview_window(session_label(session)),
+            EventTarget::webview_window(self.window_for(session)),
             "session",
-            Evt { name, payload },
+            Evt { session: Some(session), name, payload },
         );
     }
 
@@ -167,7 +195,7 @@ impl UiSink for TauriSink {
         };
         let _ = self
             .app
-            .emit_to(EventTarget::webview_window("cm"), "cm", Evt { name, payload });
+            .emit_to(EventTarget::webview_window("cm"), "cm", Evt { session: None, name, payload });
         if action != WindowAction::None {
             hbb_common::log::info!("cm {name}: {action:?}");
         }

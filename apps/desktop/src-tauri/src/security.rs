@@ -82,6 +82,7 @@ pub const UI_OPTIONS: &[&str] = &[
     "codec-preference",
     "custom-fps",
     "i444",
+    "allow-remote-own-ui",
 ];
 
 pub fn check_option(key: &str) -> Result<(), String> {

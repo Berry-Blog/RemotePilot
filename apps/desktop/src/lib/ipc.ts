@@ -19,6 +19,7 @@ export function invoke<T = void>(cmd: string, args?: Record<string, unknown>): P
 }
 
 export interface Evt<T = any> {
+  session?: string;
   name: string;
   payload: T;
 }
@@ -93,7 +94,10 @@ export const api = {
   removePeer: (id: string) => invoke("remove_peer", { id }),
   installService: () => invoke("install_service"),
   /** `from`: live session key whose login a file transfer to the same peer reuses. */
-  openSession: (peer: string, conn?: string, from?: string) => invoke<string>("open_session", { peer, conn, from }),
+  openSession: (peer: string, conn?: string, from?: string, viewOnly?: boolean) =>
+    invoke<string>("open_session", { peer, conn, from, viewOnly }),
+  wolWake: (mac: string, broadcast?: string) => invoke("wol_wake", { mac, broadcast }),
+  probeServerLatency: (host: string) => invoke<number>("probe_server_latency", { host }),
 };
 
 /** Display an ID as `123 456 789`. */

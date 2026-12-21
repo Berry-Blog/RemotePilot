@@ -217,6 +217,7 @@ async fn open_session(app: AppHandle, peer: String, conn: Option<String>, from: 
 
 #[tauri::command]
 fn session_start(
+    window: tauri::WebviewWindow,
     key: String,
     peer: String,
     password: Option<String>,
@@ -242,6 +243,7 @@ fn session_start(
     let mut password = password;
     let mut login_from = None;
     if let Some(s) = sink::get() {
+        s.bind_window(&key, window.label());
         s.attach_video(&key, video);
         if password.is_none() {
             password = s.take_pending_password(&key);
@@ -364,6 +366,141 @@ fn session_elevate(key: String) -> R<()> {
 #[tauri::command]
 fn session_switch_display(key: String, display: i32) -> R<()> {
     with_session(&key, |s| s.switch_display(display))
+}
+
+#[tauri::command]
+fn session_change_resolution(key: String, display: i32, width: i32, height: i32) -> R<()> {
+    if !(640..=7680).contains(&width) || !(480..=4320).contains(&height) {
+        return Err("invalid resolution".to_owned());
+    }
+    with_session(&key, |s| s.change_resolution(display, width, height))
+}
+
+#[tauri::command]
+fn session_privacy_supported(key: String) -> R<bool> {
+    with_session(&key, |s| s.is_privacy_mode_supported())
+}
+
+#[tauri::command]
+fn session_privacy_mode(key: String, enable: bool) -> R<()> {
+    hbb_common::log::info!("privacy mode {enable} requested by viewer");
+    with_session(&key, |s| {
+        s.toggle_privacy_mode("privacy-mode-impl-mag".to_owned(), enable);
+    })
+}
+
+#[tauri::command]
+fn session_block_input(key: String, block: bool) -> R<()> {
+    hbb_common::log::info!("block remote input {block} requested by viewer");
+    with_session(&key, |s| {
+        s.toggle_option(if block { "block-input" } else { "unblock-input" }.to_owned());
+    })
+}
+
+#[tauri::command]
+fn session_virtual_display(key: String, index: i32, enable: bool) -> R<()> {
+    let idx = index.clamp(0, 4);
+    hbb_common::log::info!("virtual display {idx} -> {enable} requested by viewer");
+    with_session(&key, |s| s.toggle_virtual_display(idx, enable))
+}
+
+/// Send common Windows system key chords cleanly (Task Manager, Show Desktop, Explorer, Run, Alt+F4).
+#[tauri::command]
+fn session_shortcut(key: String, action: String) -> R<()> {
+    use rdev::Key as K;
+    let chord: &[K] = match action.as_str() {
+        "task-manager" => &[K::ControlLeft, K::ShiftLeft, K::Escape],
+        "show-desktop" => &[K::MetaLeft, K::KeyD],
+        "explorer" => &[K::MetaLeft, K::KeyE],
+        "run-dialog" => &[K::MetaLeft, K::KeyR],
+        "alt-f4" => &[K::Alt, K::F4],
+        _ => return Err("unknown shortcut action".to_owned()),
+    };
+    with_session(&key, |_| {
+        for &k in chord {
+            keys::webview_input(&key, k, true, "", 0);
+        }
+        for &k in chord.iter().rev() {
+            keys::webview_input(&key, k, false, "", 0);
+        }
+    })
+}
+
+fn parse_mac(mac: &str) -> Result<[u8; 6], String> {
+    let hex: String = mac.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    if hex.len() != 12 {
+        return Err("MAC 地址格式无效（示例：AA:BB:CC:DD:EE:FF）".to_owned());
+    }
+    let mut out = [0u8; 6];
+    for i in 0..6 {
+        out[i] = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).map_err(|_| "MAC 地址解析失败".to_owned())?;
+    }
+    Ok(out)
+}
+
+fn wol_magic_packet(mac: [u8; 6]) -> [u8; 102] {
+    let mut pkt = [0xFFu8; 102];
+    for i in 0..16 {
+        pkt[6 + i * 6..12 + i * 6].copy_from_slice(&mac);
+    }
+    pkt
+}
+
+/// Send a Wake-on-LAN UDP magic packet on the local network (ports 9 and 7).
+#[tauri::command]
+fn wol_wake(mac: String, broadcast: Option<String>) -> R<()> {
+    let mac_bytes = parse_mac(&mac)?;
+    let pkt = wol_magic_packet(mac_bytes);
+    let addr = broadcast.unwrap_or_else(|| "255.255.255.255".to_owned());
+    let addr = addr.trim();
+    if addr.is_empty() || addr.len() > 64 {
+        return Err("广播地址无效".to_owned());
+    }
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("无法创建 UDP 套接字: {e}"))?;
+    sock.set_broadcast(true).map_err(|e| format!("无法启用广播: {e}"))?;
+    let mut sent = false;
+    for port in [9u16, 7u16] {
+        if sock.send_to(&pkt, (addr, port)).is_ok() {
+            sent = true;
+        }
+    }
+    if sent {
+        hbb_common::log::info!("WOL magic packet sent to {mac} via {addr}");
+        Ok(())
+    } else {
+        Err(format!("发送唤醒包失败，请检查广播地址 {addr}"))
+    }
+}
+
+/// Measure TCP connect RTT (in milliseconds) to a RemotePilot server host.
+#[tauri::command]
+async fn probe_server_latency(host: String) -> R<u64> {
+    let clean = host
+        .trim()
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .to_owned();
+    if clean.is_empty() || clean.len() > 128 {
+        return Err("服务器地址无效".to_owned());
+    }
+    let target = if clean.contains(':') { clean } else { format!("{clean}:443") };
+    blocking(move || {
+        use std::net::{TcpStream, ToSocketAddrs};
+        use std::time::{Duration, Instant};
+        let addrs: Vec<_> = target
+            .to_socket_addrs()
+            .map_err(|e| format!("DNS 解析失败: {e}"))?
+            .collect();
+        let addr = addrs.into_iter().next().ok_or_else(|| "未解析到可用 IP".to_owned())?;
+        let t0 = Instant::now();
+        TcpStream::connect_timeout(&addr, Duration::from_millis(2500))
+            .map_err(|e| format!("连接超时或被拒绝: {e}"))?;
+        Ok(t0.elapsed().as_millis().max(1) as u64)
+    })
+    .await?
 }
 
 #[tauri::command]
@@ -830,6 +967,14 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         session_lock_screen,
         session_elevate,
         session_switch_display,
+        session_change_resolution,
+        session_privacy_supported,
+        session_privacy_mode,
+        session_block_input,
+        session_virtual_display,
+        session_shortcut,
+        wol_wake,
+        probe_server_latency,
         session_refresh,
         session_quality,
         session_fps,
@@ -1723,5 +1868,18 @@ mod tests {
     fn session_policy_get_refuses_secrets() {
         assert!(super::session_policy_get("recording.upload-token".into()).is_err());
         assert!(super::session_policy_get("recording.upload-target".into()).is_err());
+    }
+
+    #[test]
+    fn wol_parses_mac_and_builds_magic_packet() {
+        let mac = super::parse_mac("aa:bb:cc:dd:ee:ff").unwrap();
+        assert_eq!(mac, [0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]);
+        assert_eq!(super::parse_mac("AA-BB-CC-DD-EE-FF").unwrap(), mac);
+        assert!(super::parse_mac("invalid").is_err());
+        let pkt = super::wol_magic_packet(mac);
+        assert_eq!(&pkt[..6], &[0xff; 6]);
+        for i in 0..16 {
+            assert_eq!(&pkt[6 + i * 6..12 + i * 6], &mac);
+        }
     }
 }

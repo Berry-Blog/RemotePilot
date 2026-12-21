@@ -7,6 +7,8 @@ const DISPLAY_DEFAULTS: &[(&str, &str)] = &[
     // Viewer-requested frame-rate ceiling. Upstream default is 30, which alone adds up to a full
     // 33 ms frame of waiting; the host's delay-based controller still lowers it on bad links.
     ("custom-fps", "60"),
+    // Default to Sharp text ("best") so desktop fonts render crisply out of the box.
+    ("image-quality", "best"),
 ];
 
 /// Frame-rate ceiling to request for a session. Upstream only sends a custom fps when image

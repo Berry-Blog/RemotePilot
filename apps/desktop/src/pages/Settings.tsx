@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import qrcode from "qrcode-generator";
-import { Activity, Gauge, Info, KeyRound, Lock, Monitor, Moon, Network, Palette, Shield, Sun, Video, X } from "lucide-react";
+import { Activity, Gauge, Info, KeyRound, Lock, Monitor, Moon, Network, Palette, Plus, RefreshCw, Shield, Sun, Trash2, Video, X } from "lucide-react";
 import { api, invoke, type Status } from "../lib/ipc";
+import { loadServerPresets, removeServerPreset, saveServerPresets, upsertServerPreset, type ServerPreset } from "../lib/servers";
 import { practiceLine, type AgentAnswer } from "../lib/agent";
 import { errorText, isHidden, isLocked, isOn, usePolicy } from "../lib/policy";
 import { Diagnostics } from "./Diagnostics";
@@ -121,6 +122,12 @@ function Security() {
       <BoolOption k="enable-clipboard" f="permission.clipboard" title={t("允许剪贴板同步", "Allow clipboard")} />
       <BoolOption k="enable-file-transfer" f="permission.file-transfer" title={t("允许文件传输", "Allow file transfer")} />
       <BoolOption k="enable-audio" f="permission.audio" title={t("共享本机音频", "Share audio")} />
+      <BoolOption
+        k="allow-remote-own-ui"
+        f=""
+        title={t("允许远程操作本软件窗口", "Allow remote control of RemotePilot windows")}
+        desc={t("默认开启，允许远程点击、展开和操作对方电脑上的 RemotePilot 主界面及右侧悬浮条。", "Enabled by default so remote sessions can click and manage RemotePilot windows and the side tab.")}
+      />
       <HealthAgentLine />
     </>
   );
@@ -384,7 +391,7 @@ function HomeView() {
 
 function DisplaySection() {
   const { t } = useLang();
-  const [quality, setQuality] = useOption("image-quality", "balanced");
+  const [quality, setQuality] = useOption("image-quality", "best");
   const [codec, setCodec] = useOption("codec-preference", "auto");
   const [fps, setFps] = useOption("custom-fps", "60");
   const [i444, setI444] = useOption("i444", "");
@@ -499,13 +506,65 @@ function Appearance() {
 
 function NetworkSection() {
   const { t } = useLang();
+  const notify = useContext(Notify);
   const [server, setServer] = useOption("custom-rendezvous-server");
   const [relay, setRelay] = useOption("relay-server");
   const [key, setKey] = useOption("key");
   const [draft, setDraft] = useState<{ server: string; relay: string; key: string } | null>(null);
+  const [presets, setPresets] = useState<ServerPreset[]>(loadServerPresets);
+  const [newName, setNewName] = useState("");
+  const [newServer, setNewServer] = useState("");
+  const [newRelay, setNewRelay] = useState("");
+  const [newKey, setNewKey] = useState("");
+  const [testing, setTesting] = useState<Record<string, boolean>>({});
   const eff = usePolicy();
   const allowed = isOn(eff, "settings.server", false);
   const d = draft ?? { server, relay, key };
+
+  const persistPresets = (next: ServerPreset[]) => {
+    setPresets(next);
+    saveServerPresets(next);
+  };
+
+  const pingOne = async (p: ServerPreset) => {
+    setTesting((x) => ({ ...x, [p.id]: true }));
+    try {
+      const ms = await api.probeServerLatency(p.server);
+      persistPresets(upsertServerPreset(presets, { ...p, latencyMs: ms }));
+    } catch {
+      persistPresets(upsertServerPreset(presets, { ...p, latencyMs: -1 }));
+    } finally {
+      setTesting((x) => ({ ...x, [p.id]: false }));
+    }
+  };
+
+  const pingAll = async () => {
+    const next = [...presets];
+    for (let i = 0; i < next.length; i++) {
+      const p = next[i];
+      setTesting((x) => ({ ...x, [p.id]: true }));
+      try {
+        next[i] = { ...p, latencyMs: await api.probeServerLatency(p.server) };
+      } catch {
+        next[i] = { ...p, latencyMs: -1 };
+      }
+      setTesting((x) => ({ ...x, [p.id]: false }));
+      persistPresets([...next]);
+    }
+  };
+
+  const applyPreset = (p: ServerPreset) => {
+    if (!allowed) {
+      notify(t("当前策略禁止覆盖内置服务器地址", "Server override is disabled by policy"));
+      return;
+    }
+    setServer(p.server);
+    setRelay(p.relay);
+    setKey(p.key);
+    setDraft(null);
+    notify(t(`已切换至线路：${p.name}`, `Switched server to ${p.name}`));
+  };
+
   const field = (label: string, k: keyof typeof d, ph: string) => (
     <label className="block">
       <span className="text-caption text-muted">{label}</span>
@@ -522,13 +581,118 @@ function NetworkSection() {
   return (
     <>
       <div className="rounded-2xl bg-parchment p-4 text-caption leading-relaxed text-muted">
-        {t("RemotePilot 默认连接内置自有服务器。仅在管理员明确要求时覆盖以下配置。", "RemotePilot uses your organisation's built-in server. Override it only if your administrator asked you to.")}
+        {t("RemotePilot 默认连接内置自有服务器。您可以在下方保存多组备用节点并一键测速切换。", "RemotePilot uses your built-in server by default. Save multiple server presets below to benchmark latency and switch.")}
         {!allowed && (
           <div>
             <Managed />
           </div>
         )}
       </div>
+
+      {/* Multi-server presets with latency test */}
+      <div className="mt-4 rounded-2xl border border-hairline bg-tile-2 p-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-callout font-medium text-ink">{t("多线路节点预设与测速", "Server presets & latency probe")}</div>
+            <div className="text-footnote text-muted">{t("保存德国 / 新加坡 / 国内轻量云等多组节点，随时一键测延迟并切换。", "Save multiple relays, test TCP latency, and switch in one click.")}</div>
+          </div>
+          {presets.length > 0 && (
+            <Button size="sm" variant="secondary" onClick={pingAll}>
+              <RefreshCw size={13} />
+              {t("一键测速", "Ping all")}
+            </Button>
+          )}
+        </div>
+
+        {presets.length > 0 && (
+          <div className="mt-3 space-y-2">
+            {presets.map((p) => {
+              const active = server === p.server && relay === p.relay && key === p.key;
+              const ms = p.latencyMs;
+              const badge =
+                testing[p.id]
+                  ? t("测速中…", "Testing…")
+                  : ms == null
+                    ? t("未测速", "Untested")
+                    : ms < 0
+                      ? t("超时", "Timeout")
+                      : `${ms} ms`;
+              const tone = ms != null && ms > 0 ? (ms < 60 ? "text-ok" : ms < 160 ? "text-warn" : "text-danger") : "text-muted";
+              return (
+                <div key={p.id} className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 ${active ? "border-accent bg-accent/8" : "border-hairline bg-tile"}`}>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-caption font-semibold text-ink">{p.name}</span>
+                      {active && <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-medium text-on-accent">{t("当前使用", "Active")}</span>}
+                    </div>
+                    <div className="truncate font-mono text-footnote text-muted">{p.server}</div>
+                  </div>
+                  <button type="button" onClick={() => pingOne(p)} className={`font-mono text-footnote font-medium hover:underline ${tone}`} title={t("点击重新测速", "Click to re-test")}>
+                    {badge}
+                  </button>
+                  <Button size="sm" variant={active ? "secondary" : "primary"} disabled={!allowed || active} onClick={() => applyPreset(p)}>
+                    {active ? t("已启用", "In use") : t("切换", "Use")}
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => persistPresets(removeServerPreset(presets, p.id))}
+                    title={t("删除节点", "Delete preset")}
+                    className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-danger/10 hover:text-danger"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <form
+          className="mt-3 grid grid-cols-2 gap-2 border-t border-hairline pt-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!newServer.trim()) return;
+            persistPresets(upsertServerPreset(presets, { name: newName || newServer, server: newServer, relay: newRelay, key: newKey }));
+            setNewName("");
+            setNewServer("");
+            setNewRelay("");
+            setNewKey("");
+            notify(t("节点预设已添加", "Server preset added"));
+          }}
+        >
+          <input
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder={t("线路名称（如 新加坡节点）", "Name (e.g. Singapore)")}
+            className="h-8 rounded-lg border border-hairline bg-tile px-2.5 text-caption outline-none focus-visible:border-focus"
+          />
+          <input
+            value={newServer}
+            onChange={(e) => setNewServer(e.target.value)}
+            placeholder={t("ID 服务器域名（必填）", "ID server host (required)")}
+            className="h-8 rounded-lg border border-hairline bg-tile px-2.5 font-mono text-caption outline-none focus-visible:border-focus"
+          />
+          <input
+            value={newRelay}
+            onChange={(e) => setNewRelay(e.target.value)}
+            placeholder={t("中继地址（留空同 ID）", "Relay host (optional)")}
+            className="h-8 rounded-lg border border-hairline bg-tile px-2.5 font-mono text-caption outline-none focus-visible:border-focus"
+          />
+          <div className="flex gap-1.5">
+            <input
+              value={newKey}
+              onChange={(e) => setNewKey(e.target.value)}
+              placeholder={t("公钥（选填）", "Public key")}
+              className="h-8 min-w-0 flex-1 rounded-lg border border-hairline bg-tile px-2.5 font-mono text-caption outline-none focus-visible:border-focus"
+            />
+            <Button type="submit" size="sm" variant="secondary" disabled={!newServer.trim()}>
+              <Plus size={13} />
+              {t("添加", "Add")}
+            </Button>
+          </div>
+        </form>
+      </div>
+
       <div className="mt-4 space-y-3">
         {field(t("ID 会合服务器", "ID server"), "server", t("内置默认", "built-in"))}
         {field(t("中继服务器", "Relay server"), "relay", t("同 ID 服务器", "same as ID server"))}

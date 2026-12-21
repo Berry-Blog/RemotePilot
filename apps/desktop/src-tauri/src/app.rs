@@ -726,19 +726,29 @@ pub fn open_session_with(app: &AppHandle, c: &cli::Connect) -> tauri::Result<Str
         }
     };
     let k = key.clone();
+    let win_label = label.clone();
     w.on_window_event(move |e| {
         if let WindowEvent::Destroyed = e {
             forget(&k);
-            if let Some(s) = sink::get() {
-                s.detach_video(&k);
+            let mut keys = sink::get().map(|s| s.sessions_in_window(&win_label)).unwrap_or_default();
+            if !keys.contains(&k) {
+                keys.push(k.clone());
             }
-            crate::keys::forget(&k);
-            librustdesk::ui::session_close(&k);
+            for sk in keys {
+                if let Some(s) = sink::get() {
+                    s.detach_video(&sk);
+                }
+                crate::keys::forget(&sk);
+                librustdesk::ui::session_close(&sk);
+            }
         } else if let WindowEvent::Focused(f) = e {
+            let keys = sink::get().map(|s| s.sessions_in_window(&win_label)).unwrap_or_else(|| vec![k.clone()]);
             if *f {
                 librustdesk::ui::session_focus(&k);
             }
-            crate::keys::focus(&k, *f);
+            for sk in keys {
+                crate::keys::focus(&sk, *f);
+            }
         }
     });
     Ok(key)

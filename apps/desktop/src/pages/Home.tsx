@@ -9,7 +9,10 @@ import {
   LayoutList,
   Lock,
   Monitor,
+  Pencil,
+  Pin,
   Plus,
+  Power,
   RefreshCw,
   Search,
   Settings as SettingsIcon,
@@ -19,7 +22,7 @@ import {
   Video,
 } from "lucide-react";
 import { api, formatId, invoke, type Peer, type Status } from "../lib/ipc";
-import { Button, IconButton, Logo, PlatformIcon, StatusDot, TitleBar, useToast } from "../components/ui";
+import { Button, IconButton, Logo, Modal, PlatformIcon, StatusDot, TextField, TitleBar, useToast } from "../components/ui";
 import { Settings } from "./Settings";
 import { UpdateCard } from "../components/UpdateCard";
 import { AgentCard } from "../components/AgentHere";
@@ -250,28 +253,58 @@ function ConnectBox({
   );
 }
 
-function DeviceCard({
-  id,
-  title,
-  platform,
-  faved,
-  onConnect,
-  onFiles,
-  onToggleFav,
-  onRemove,
-}: {
+interface DeviceCtxMenu {
+  x: number;
+  y: number;
   id: string;
   title: string;
   platform: string;
   faved: boolean;
+  pinned?: boolean;
+  mac?: string;
+  broadcast?: string;
+  onRemove?: () => void;
+}
+
+function DeviceCard({
+  id,
+  title,
+  group,
+  pinned,
+  mac,
+  platform,
+  faved,
+  onConnect,
+  onFiles,
+  onViewOnly,
+  onEdit,
+  onWake,
+  onToggleFav,
+  onContextMenu,
+  onRemove,
+}: {
+  id: string;
+  title: string;
+  group?: string;
+  pinned?: boolean;
+  mac?: string;
+  platform: string;
+  faved: boolean;
   onConnect: () => void;
   onFiles: () => void;
+  onViewOnly?: () => void;
+  onEdit?: () => void;
+  onWake?: () => void;
   onToggleFav: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
   onRemove?: () => void;
 }) {
   const { t } = useLang();
   return (
-    <div className="group animate-rise flex flex-col rounded-xl border border-hairline bg-tile p-3.5 transition hover:border-accent/40 hover:bg-tile-2">
+    <div
+      onContextMenu={onContextMenu}
+      className="group animate-rise flex flex-col rounded-xl border border-hairline bg-tile p-3.5 transition hover:border-accent/40 hover:bg-tile-2"
+    >
       <div className="flex items-start gap-2.5">
         <button
           onClick={onConnect}
@@ -281,20 +314,39 @@ function DeviceCard({
           <PlatformIcon platform={platform} size={20} />
         </button>
         <div className="min-w-0 flex-1">
-          <button onClick={onConnect} className="block w-full truncate text-left text-caption font-semibold text-ink hover:text-accent" title={title || id}>
-            {title || t("未命名设备", "Unknown device")}
-          </button>
-          <div className="mt-0.5 font-mono text-footnote text-muted">{formatId(id)}</div>
+          <div className="flex items-center gap-1">
+            {pinned && <Pin size={11} className="shrink-0 text-accent" />}
+            <button onClick={onConnect} className="block min-w-0 truncate text-left text-caption font-semibold text-ink hover:text-accent" title={title || id}>
+              {title || t("未命名设备", "Unknown device")}
+            </button>
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5">
+            <span className="font-mono text-footnote text-muted">{formatId(id)}</span>
+            {group && <span className="truncate rounded bg-parchment px-1.5 py-0.5 text-[10px] font-medium text-muted">{group}</span>}
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={onToggleFav}
-          title={faved ? t("取消常用收藏", "Remove from favorites") : t("收藏到常用设备", "Add to favorites")}
-          aria-label={faved ? t("取消常用收藏", "Remove from favorites") : t("收藏到常用设备", "Add to favorites")}
-          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted hover:bg-parchment hover:text-ink"
-        >
-          <Star size={14} className={faved ? "fill-warn text-warn" : ""} />
-        </button>
+        <div className="flex shrink-0 items-center gap-0.5">
+          {onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              title={t("编辑备注 / 分组 / 远程开机 MAC", "Edit alias, group & WOL")}
+              aria-label={t("编辑设备信息", "Edit device")}
+              className="grid h-7 w-7 place-items-center rounded-md text-muted opacity-0 transition hover:bg-parchment hover:text-ink group-hover:opacity-100"
+            >
+              <Pencil size={13} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onToggleFav}
+            title={faved ? t("取消常用收藏", "Remove from favorites") : t("收藏到常用设备", "Add to favorites")}
+            aria-label={faved ? t("取消常用收藏", "Remove from favorites") : t("收藏到常用设备", "Add to favorites")}
+            className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-parchment hover:text-ink"
+          >
+            <Star size={14} className={faved ? "fill-warn text-warn" : ""} />
+          </button>
+        </div>
       </div>
 
       <div className="mt-3 flex items-center gap-1.5 border-t border-hairline pt-2.5">
@@ -314,6 +366,28 @@ function DeviceCard({
           <FolderSync size={13} />
           {t("文件", "Files")}
         </button>
+        {mac && onWake && (
+          <button
+            type="button"
+            onClick={onWake}
+            title={t(`远程开机 WOL (${mac})`, `Wake on LAN (${mac})`)}
+            aria-label={t("远程开机", "Wake on LAN")}
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-ok/10 text-ok hover:bg-ok hover:text-white"
+          >
+            <Power size={13} />
+          </button>
+        )}
+        {!mac && onViewOnly && (
+          <button
+            type="button"
+            onClick={onViewOnly}
+            title={t("仅查看模式", "View only")}
+            aria-label={t("仅查看模式", "View only")}
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted hover:bg-parchment hover:text-ink"
+          >
+            <Eye size={13} />
+          </button>
+        )}
         {onRemove && (
           <button
             type="button"
@@ -376,8 +450,12 @@ export function Home() {
   const [peers, setPeers] = useState<Peer[]>([]);
   const [favorites, setFavorites] = useState<FavoriteDevice[]>(loadFavorites);
   const [q, setQ] = useState("");
+  const [groupFilter, setGroupFilter] = useState("");
   const [newFavId, setNewFavId] = useState("");
   const [newFavAlias, setNewFavAlias] = useState("");
+  const [newFavGroup, setNewFavGroup] = useState("");
+  const [editing, setEditing] = useState<FavoriteDevice | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<DeviceCtxMenu | null>(null);
   const [settings, setSettings] = useState(false);
   const [recordings, setRecordings] = useState(false);
   const rec = useRecordings();
@@ -408,6 +486,17 @@ export function Home() {
     }
   };
 
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = () => setCtxMenu(null);
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", close);
+    };
+  }, [ctxMenu]);
+
   const addFavoriteManual = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = newFavId.replace(/\s+/g, "");
@@ -415,16 +504,37 @@ export function Home() {
       toast.show(t("请输入有效的设备代码", "Enter a valid device ID"));
       return;
     }
-    updateFavorites(upsertFavorite(favorites, { id: clean, alias: newFavAlias.trim() || formatId(clean), platform: "Windows" }));
+    updateFavorites(
+      upsertFavorite(favorites, {
+        id: clean,
+        alias: newFavAlias.trim() || formatId(clean),
+        group: newFavGroup.trim() || undefined,
+        platform: "Windows",
+      }),
+    );
     setNewFavId("");
     setNewFavAlias("");
+    setNewFavGroup("");
     toast.show(t("已保存常用设备", "Favorite device saved"));
   };
 
-  const connect = (id: string, conn?: string) => {
-    api.openSession(id, conn).catch((e) => toast.show(errorText(e)));
+  const connect = (id: string, conn?: string, viewOnly?: boolean) => {
+    api.openSession(id, conn, undefined, viewOnly).catch((e) => toast.show(errorText(e)));
   };
 
+  const wakeDevice = (mac: string, broadcast?: string, label?: string) => {
+    api
+      .wolWake(mac, broadcast)
+      .then(() => toast.show(t(`已向 ${label || mac} 发送远程开机 (WOL) 唤醒包`, `Sent WOL magic packet to ${label || mac}`)))
+      .catch((e) => toast.show(errorText(e)));
+  };
+
+  const favMap = useMemo(() => new Map(favorites.map((f) => [f.id, f])), [favorites]);
+  const groups = useMemo(() => {
+    const s = new Set<string>();
+    for (const f of favorites) if (f.group) s.add(f.group);
+    return Array.from(s);
+  }, [favorites]);
   const peerMap = useMemo(() => new Map(peers.map((p) => [p.id, p])), [peers]);
   const filteredPeers = useMemo(
     () => peers.filter((p) => !q || p.id.includes(q.replace(/\s/g, "")) || `${p.hostname} ${p.username}`.toLowerCase().includes(q.toLowerCase())),
@@ -433,10 +543,17 @@ export function Home() {
   const filteredFavs = useMemo(
     () =>
       favorites.filter(
-        (f) => !q || f.id.includes(q.replace(/\s/g, "")) || `${f.alias} ${f.hostname ?? ""}`.toLowerCase().includes(q.toLowerCase()),
+        (f) =>
+          (!groupFilter || f.group === groupFilter) &&
+          (!q || f.id.includes(q.replace(/\s/g, "")) || `${f.alias} ${f.group ?? ""} ${f.hostname ?? ""}`.toLowerCase().includes(q.toLowerCase())),
       ),
-    [favorites, q],
+    [favorites, q, groupFilter],
   );
+
+  const openCtx = (e: React.MouseEvent, item: Omit<DeviceCtxMenu, "x" | "y">) => {
+    e.preventDefault();
+    setCtxMenu({ ...item, x: Math.min(e.clientX, window.innerWidth - 196), y: Math.min(e.clientY, window.innerHeight - 260) });
+  };
 
   const navBtn = (active: boolean) =>
     `flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-caption transition ${
@@ -559,16 +676,33 @@ export function Home() {
                       </button>
                     </div>
                     <div className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
-                      {favorites.slice(0, 4).map((f) => (
+                      {favorites.slice(0, 6).map((f) => (
                         <DeviceCard
                           key={f.id}
                           id={f.id}
                           title={f.alias || f.hostname || ""}
+                          group={f.group}
+                          pinned={f.pinned}
+                          mac={f.mac}
                           platform={f.platform ?? ""}
                           faved
                           onConnect={() => connect(f.id)}
                           onFiles={() => connect(f.id, "file-transfer")}
+                          onViewOnly={() => connect(f.id, "default", true)}
+                          onEdit={() => setEditing(f)}
+                          onWake={f.mac ? () => wakeDevice(f.mac!, f.broadcast, f.alias || f.id) : undefined}
                           onToggleFav={() => toggleFavorite(f)}
+                          onContextMenu={(e) =>
+                            openCtx(e, {
+                              id: f.id,
+                              title: f.alias || f.hostname || "",
+                              platform: f.platform ?? "",
+                              faved: true,
+                              pinned: f.pinned,
+                              mac: f.mac,
+                              broadcast: f.broadcast,
+                            })
+                          }
                         />
                       ))}
                     </div>
@@ -596,22 +730,54 @@ export function Home() {
                   </div>
                 ) : (
                   <div className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
-                    {peers.slice(0, 6).map((p) => (
-                      <DeviceCard
-                        key={p.id}
-                        id={p.id}
-                        title={p.hostname || p.username || ""}
-                        platform={p.platform}
-                        faved={isFavorite(favorites, p.id)}
-                        onConnect={() => connect(p.id)}
-                        onFiles={() => connect(p.id, "file-transfer")}
-                        onToggleFav={() => toggleFavorite({ id: p.id, alias: p.hostname || p.username || "", hostname: p.hostname, platform: p.platform })}
-                        onRemove={async () => {
-                          await api.removePeer(p.id);
-                          loadPeers();
-                        }}
-                      />
-                    ))}
+                    {peers.slice(0, 6).map((p) => {
+                      const fav = favMap.get(p.id);
+                      const removePeer = async () => {
+                        await api.removePeer(p.id);
+                        loadPeers();
+                      };
+                      return (
+                        <DeviceCard
+                          key={p.id}
+                          id={p.id}
+                          title={fav?.alias || p.hostname || p.username || ""}
+                          group={fav?.group}
+                          pinned={fav?.pinned}
+                          mac={fav?.mac}
+                          platform={p.platform}
+                          faved={!!fav}
+                          onConnect={() => connect(p.id)}
+                          onFiles={() => connect(p.id, "file-transfer")}
+                          onViewOnly={() => connect(p.id, "default", true)}
+                          onEdit={() =>
+                            setEditing(
+                              fav ?? {
+                                id: p.id,
+                                alias: p.hostname || p.username || "",
+                                hostname: p.hostname,
+                                platform: p.platform,
+                                addedAt: Date.now(),
+                              },
+                            )
+                          }
+                          onWake={fav?.mac ? () => wakeDevice(fav.mac!, fav.broadcast, fav.alias || p.hostname || p.id) : undefined}
+                          onToggleFav={() => toggleFavorite({ id: p.id, alias: p.hostname || p.username || "", hostname: p.hostname, platform: p.platform })}
+                          onContextMenu={(e) =>
+                            openCtx(e, {
+                              id: p.id,
+                              title: fav?.alias || p.hostname || p.username || "",
+                              platform: p.platform,
+                              faved: !!fav,
+                              pinned: fav?.pinned,
+                              mac: fav?.mac,
+                              broadcast: fav?.broadcast,
+                              onRemove: removePeer,
+                            })
+                          }
+                          onRemove={removePeer}
+                        />
+                      );
+                    })}
                   </div>
                 )}
               </>
@@ -624,13 +790,19 @@ export function Home() {
                     value={newFavId}
                     onChange={(e) => setNewFavId(e.target.value.slice(0, 64))}
                     placeholder={t("设备代码（例如 123 456 789）", "Device ID")}
-                    className="h-9 min-w-[200px] flex-1 rounded-lg border border-hairline bg-tile-2 px-3 font-mono text-caption text-ink outline-none focus-visible:border-focus"
+                    className="h-9 min-w-[180px] flex-1 rounded-lg border border-hairline bg-tile-2 px-3 font-mono text-caption text-ink outline-none focus-visible:border-focus"
                   />
                   <input
                     value={newFavAlias}
                     onChange={(e) => setNewFavAlias(e.target.value.slice(0, 64))}
-                    placeholder={t("备注名称（例如 公司主机）", "Alias (optional)")}
-                    className="h-9 min-w-[180px] flex-1 rounded-lg border border-hairline bg-tile-2 px-3 text-caption text-ink outline-none focus-visible:border-focus"
+                    placeholder={t("备注名称（例如 家里主力机）", "Alias (optional)")}
+                    className="h-9 min-w-[150px] flex-1 rounded-lg border border-hairline bg-tile-2 px-3 text-caption text-ink outline-none focus-visible:border-focus"
+                  />
+                  <input
+                    value={newFavGroup}
+                    onChange={(e) => setNewFavGroup(e.target.value.slice(0, 32))}
+                    placeholder={t("分组（如 家里 / 公司）", "Group (optional)")}
+                    className="h-9 w-36 rounded-lg border border-hairline bg-tile-2 px-3 text-caption text-ink outline-none focus-visible:border-focus"
                   />
                   <Button type="submit" variant="primary" size="sm" className="h-9 rounded-lg px-4">
                     <Plus size={15} />
@@ -639,14 +811,32 @@ export function Home() {
                 </form>
 
                 {favorites.length > 0 && (
-                  <div className="mt-4 flex items-center justify-between">
-                    <span className="text-caption text-muted">{t(`共 ${favorites.length} 台常用设备`, `${favorites.length} saved devices`)}</span>
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setGroupFilter("")}
+                        className={`rounded-full px-2.5 py-1 text-footnote transition ${!groupFilter ? "bg-accent text-on-accent font-medium" : "bg-parchment text-muted hover:text-ink"}`}
+                      >
+                        {t(`全部 (${favorites.length})`, `All (${favorites.length})`)}
+                      </button>
+                      {groups.map((g) => (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => setGroupFilter(groupFilter === g ? "" : g)}
+                          className={`rounded-full px-2.5 py-1 text-footnote transition ${groupFilter === g ? "bg-accent text-on-accent font-medium" : "bg-parchment text-muted hover:text-ink"}`}
+                        >
+                          {g}
+                        </button>
+                      ))}
+                    </div>
                     <label className="flex h-8 items-center gap-2 rounded-lg border border-hairline bg-tile px-3 text-muted focus-within:border-focus">
                       <Search size={14} />
                       <input
                         value={q}
                         onChange={(e) => setQ(e.target.value)}
-                        placeholder={t("搜索设备代码或备注", "Search favorites")}
+                        placeholder={t("搜索设备代码、备注或分组", "Search favorites")}
                         className="w-44 bg-transparent text-caption text-ink outline-none placeholder:text-faint"
                       />
                     </label>
@@ -667,11 +857,28 @@ export function Home() {
                         key={f.id}
                         id={f.id}
                         title={f.alias || f.hostname || ""}
+                        group={f.group}
+                        pinned={f.pinned}
+                        mac={f.mac}
                         platform={f.platform ?? ""}
                         faved
                         onConnect={() => connect(f.id)}
                         onFiles={() => connect(f.id, "file-transfer")}
+                        onViewOnly={() => connect(f.id, "default", true)}
+                        onEdit={() => setEditing(f)}
+                        onWake={f.mac ? () => wakeDevice(f.mac!, f.broadcast, f.alias || f.id) : undefined}
                         onToggleFav={() => toggleFavorite(f)}
+                        onContextMenu={(e) =>
+                          openCtx(e, {
+                            id: f.id,
+                            title: f.alias || f.hostname || "",
+                            platform: f.platform ?? "",
+                            faved: true,
+                            pinned: f.pinned,
+                            mac: f.mac,
+                            broadcast: f.broadcast,
+                          })
+                        }
                       />
                     ))}
                   </div>
@@ -725,6 +932,168 @@ export function Home() {
           </div>
         </main>
       </div>
+
+      {ctxMenu && (
+        <div
+          role="menu"
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          className="animate-fade fixed z-50 w-48 overflow-hidden rounded-xl border border-hairline bg-tile p-1 shadow-float"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => (setCtxMenu(null), connect(ctxMenu.id))}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-caption text-ink hover:bg-parchment"
+          >
+            <Monitor size={14} className="text-accent" />
+            {t("远程控制", "Remote Control")}
+          </button>
+          <button
+            type="button"
+            onClick={() => (setCtxMenu(null), connect(ctxMenu.id, "file-transfer"))}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-caption text-ink hover:bg-parchment"
+          >
+            <FolderSync size={14} className="text-muted" />
+            {t("文件传输", "Transfer files")}
+          </button>
+          <button
+            type="button"
+            onClick={() => (setCtxMenu(null), connect(ctxMenu.id, "default", true))}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-caption text-ink hover:bg-parchment"
+          >
+            <Eye size={14} className="text-muted" />
+            {t("仅查看模式", "View only")}
+          </button>
+          <div className="my-1 border-t border-hairline" />
+          <button
+            type="button"
+            onClick={() => {
+              const cur = favMap.get(ctxMenu.id);
+              setEditing(
+                cur ?? {
+                  id: ctxMenu.id,
+                  alias: ctxMenu.title,
+                  platform: ctxMenu.platform,
+                  addedAt: Date.now(),
+                },
+              );
+              setCtxMenu(null);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-caption text-ink hover:bg-parchment"
+          >
+            <Pencil size={14} className="text-muted" />
+            {t("编辑备注 / 分组 / WOL", "Edit details & WOL")}
+          </button>
+          {ctxMenu.faved && (
+            <button
+              type="button"
+              onClick={() => {
+                updateFavorites(upsertFavorite(favorites, { id: ctxMenu.id, pinned: !ctxMenu.pinned }));
+                setCtxMenu(null);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-caption text-ink hover:bg-parchment"
+            >
+              <Pin size={14} className="text-muted" />
+              {ctxMenu.pinned ? t("取消置顶", "Unpin") : t("置顶设备", "Pin to top")}
+            </button>
+          )}
+          {ctxMenu.mac && (
+            <button
+              type="button"
+              onClick={() => (setCtxMenu(null), wakeDevice(ctxMenu.mac!, ctxMenu.broadcast, ctxMenu.title || ctxMenu.id))}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-caption text-ok hover:bg-ok/10"
+            >
+              <Power size={14} />
+              {t("远程开机 (WOL)", "Wake on LAN")}
+            </button>
+          )}
+          {ctxMenu.onRemove && (
+            <>
+              <div className="my-1 border-t border-hairline" />
+              <button
+                type="button"
+                onClick={() => {
+                  const fn = ctxMenu.onRemove;
+                  setCtxMenu(null);
+                  fn?.();
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-caption text-danger hover:bg-danger/10"
+              >
+                <Trash2 size={14} />
+                {t("移除记录", "Remove")}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {editing && (
+        <Modal width={420} onClose={() => setEditing(null)}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateFavorites(
+                upsertFavorite(favorites, {
+                  id: editing.id,
+                  alias: editing.alias,
+                  group: editing.group ?? "",
+                  pinned: !!editing.pinned,
+                  mac: editing.mac ?? "",
+                  broadcast: editing.broadcast ?? "",
+                  hostname: editing.hostname,
+                  platform: editing.platform,
+                }),
+              );
+              setEditing(null);
+              toast.show(t("设备信息已保存", "Device saved"));
+            }}
+            className="flex flex-col gap-3"
+          >
+            <div className="text-headline font-semibold text-ink">{t("编辑常用设备", "Edit device")}</div>
+            <div className="font-mono text-caption text-muted">{formatId(editing.id)}</div>
+            <label className="block">
+              <span className="text-footnote text-muted">{t("备注名称", "Alias")}</span>
+              <TextField value={editing.alias} onChange={(e) => setEditing({ ...editing, alias: e.target.value })} placeholder={t("例如：家里主力机", "e.g. Home PC")} className="mt-1 !h-9" />
+            </label>
+            <label className="block">
+              <span className="text-footnote text-muted">{t("设备分组", "Group")}</span>
+              <TextField value={editing.group ?? ""} onChange={(e) => setEditing({ ...editing, group: e.target.value })} placeholder={t("例如：家里 / 公司 / 服务器", "e.g. Home / Office")} className="mt-1 !h-9" />
+            </label>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="block">
+                <span className="text-footnote text-muted">{t("网卡 MAC（远程开机 WOL）", "MAC for Wake-on-LAN")}</span>
+                <TextField
+                  value={editing.mac ?? ""}
+                  onChange={(e) => setEditing({ ...editing, mac: e.target.value })}
+                  placeholder="AA:BB:CC:DD:EE:FF"
+                  className="mt-1 !h-9 font-mono text-caption"
+                />
+              </label>
+              <label className="block">
+                <span className="text-footnote text-muted">{t("广播地址（默认局域网）", "Broadcast IP")}</span>
+                <TextField
+                  value={editing.broadcast ?? ""}
+                  onChange={(e) => setEditing({ ...editing, broadcast: e.target.value })}
+                  placeholder="255.255.255.255"
+                  className="mt-1 !h-9 font-mono text-caption"
+                />
+              </label>
+            </div>
+            <label className="mt-1 flex items-center gap-2 text-caption text-ink">
+              <input type="checkbox" checked={!!editing.pinned} onChange={(e) => setEditing({ ...editing, pinned: e.target.checked })} className="accent-[var(--accent)]" />
+              {t("置顶显示在常用设备最前", "Pin to top of favorites")}
+            </label>
+            <div className="mt-2 flex justify-end gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(null)}>
+                {t("取消", "Cancel")}
+              </Button>
+              <Button type="submit" variant="primary" size="sm">
+                {t("保存", "Save")}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
 
       {recordings && <Recordings onClose={() => setRecordings(false)} onToast={toast.show} />}
       {settings && <Settings onClose={() => setSettings(false)} status={s} />}

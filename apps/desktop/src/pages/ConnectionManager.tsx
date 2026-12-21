@@ -49,6 +49,8 @@ export function ConnectionManager() {
   // Auto-collapse the host-side CM window into a compact 320x52 status bar once connected so it
   // stays clearly visible to anyone at the host PC without blocking the workspace.
   const [collapsed, setCollapsed] = useState(false);
+  const [dockSide, setDockSide] = useState<"left" | "right">("right");
+  const [dockY, setDockY] = useState<number | null>(null);
   const userToggled = useRef(false);
 
   const answerConsent = (r: ConsentRequest, allow: boolean) => {
@@ -106,7 +108,8 @@ export function ConnectionManager() {
     return () => clearTimeout(timer);
   }, [hasPending, c?.authorized, c?.id]);
 
-  // Sync the native Tauri window bounds between ToDesk-style right-edge tab (32x64) and expanded (380x560) panel.
+  // Sync the native Tauri window bounds between ToDesk-style docked tab (32x64, left or right)
+  // and expanded (380x560) panel. Keep focusable=true always so Windows WebView2 never swallows clicks.
   useEffect(() => {
     if (!inTauri) return;
     const w = isCompact ? 32 : 380;
@@ -114,7 +117,12 @@ export function ConnectionManager() {
     void import("@tauri-apps/api/window")
       .then(async ({ currentMonitor, getCurrentWindow, LogicalPosition, LogicalSize }) => {
         const win = getCurrentWindow();
-        await win.setFocusable(!isCompact).catch(() => {});
+        await win.setFocusable(true).catch(() => {});
+        await win.setMinSize(new LogicalSize(32, 64)).catch(() => {});
+        if (!isCompact) {
+          await win.unminimize().catch(() => {});
+          await win.show().catch(() => {});
+        }
         await win.setSize(new LogicalSize(w, h));
         const m = await currentMonitor();
         if (m) {
@@ -123,13 +131,23 @@ export function ConnectionManager() {
           const sh = m.size.height / s;
           const sx = m.position.x / s;
           const sy = m.position.y / s;
-          const x = isCompact ? sx + sw - w : Math.max(sx, sx + sw - w - 16);
-          const y = isCompact ? Math.max(sy + 80, sy + Math.round(sh * 0.45)) : Math.max(sy, sy + sh - h - 56);
+          const x = isCompact
+            ? dockSide === "left"
+              ? sx
+              : sx + sw - w
+            : dockSide === "left"
+              ? sx + 16
+              : Math.max(sx, sx + sw - w - 16);
+          const defaultY = isCompact ? Math.max(sy + 80, sy + Math.round(sh * 0.45)) : Math.max(sy, sy + sh - h - 56);
+          const y = isCompact && dockY != null ? Math.min(Math.max(dockY, sy + 48), sy + sh - h - 48) : defaultY;
           await win.setPosition(new LogicalPosition(x, y));
+        }
+        if (!isCompact) {
+          await win.setFocus().catch(() => {});
         }
       })
       .catch(() => {});
-  }, [isCompact]);
+  }, [isCompact, dockSide, dockY]);
 
   if (!clients.length) {
     return (
@@ -147,6 +165,11 @@ export function ConnectionManager() {
       <CompactBar
         c={c}
         since={since.get(c.id) ?? Date.now()}
+        side={dockSide}
+        onDock={(side, y) => {
+          setDockSide(side);
+          setDockY(y);
+        }}
         onExpand={() => {
           userToggled.current = true;
           setCollapsed(false);
@@ -390,20 +413,155 @@ function ClientView({ c, since, agent, msgs, onMsg }: { c: Client; since: number
   );
 }
 
-/** ToDesk-style right-edge docked tab (32x64) while a session is active: clearly visible without blocking the workspace. */
-function CompactBar({ c, since, onExpand }: { c: Client; since: number; onExpand: () => void }) {
+/** ToDesk-style docked tab (32x64) while a session is active: click to expand, drag to move or snap left/right edge. */
+function CompactBar({
+  c,
+  since,
+  side,
+  onDock,
+  onExpand,
+}: {
+  c: Client;
+  since: number;
+  side: "left" | "right";
+  onDock: (side: "left" | "right", y: number) => void;
+  onExpand: () => void;
+}) {
   const { t } = useLang();
   const elapsed = useElapsed(since);
   const peerName = c.name || formatId(c.peer_id);
+  const dragRef = useRef<{
+    pointerId: number;
+    startScreenX: number;
+    startScreenY: number;
+    origPhysX: number;
+    origPhysY: number;
+    scale: number;
+    monX: number;
+    monY: number;
+    monW: number;
+    monH: number;
+    moved: boolean;
+    ready: boolean;
+    lastPhysX: number;
+    lastPhysY: number;
+  } | null>(null);
+  const suppressClick = useRef(false);
+
+  const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    suppressClick.current = false;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+    const state = {
+      pointerId: e.pointerId,
+      startScreenX: e.screenX,
+      startScreenY: e.screenY,
+      origPhysX: 0,
+      origPhysY: 0,
+      scale: window.devicePixelRatio || 1,
+      monX: 0,
+      monY: 0,
+      monW: window.screen.width,
+      monH: window.screen.height,
+      moved: false,
+      ready: false,
+      lastPhysX: 0,
+      lastPhysY: 0,
+    };
+    dragRef.current = state;
+    if (inTauri) {
+      void import("@tauri-apps/api/window")
+        .then(async ({ currentMonitor, getCurrentWindow }) => {
+          const win = getCurrentWindow();
+          const [pos, m] = await Promise.all([win.outerPosition(), currentMonitor()]);
+          if (dragRef.current !== state) return;
+          state.origPhysX = pos.x;
+          state.origPhysY = pos.y;
+          state.lastPhysX = pos.x;
+          state.lastPhysY = pos.y;
+          if (m) {
+            state.scale = m.scaleFactor;
+            state.monX = m.position.x / m.scaleFactor;
+            state.monY = m.position.y / m.scaleFactor;
+            state.monW = m.size.width / m.scaleFactor;
+            state.monH = m.size.height / m.scaleFactor;
+          }
+          state.ready = true;
+        })
+        .catch(() => {});
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId || !d.ready) return;
+    const dxCss = e.screenX - d.startScreenX;
+    const dyCss = e.screenY - d.startScreenY;
+    if (!d.moved && Math.hypot(dxCss, dyCss) < 5) return;
+    d.moved = true;
+    suppressClick.current = true;
+    const nextX = Math.round(d.origPhysX + dxCss * d.scale);
+    const nextY = Math.round(d.origPhysY + dyCss * d.scale);
+    d.lastPhysX = nextX;
+    d.lastPhysY = nextY;
+    if (inTauri) {
+      void import("@tauri-apps/api/window")
+        .then(({ getCurrentWindow, PhysicalPosition }) => getCurrentWindow().setPosition(new PhysicalPosition(nextX, nextY)))
+        .catch(() => {});
+    }
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
+    if (!d.moved) {
+      suppressClick.current = true;
+      onExpand();
+      return;
+    }
+    const logX = d.lastPhysX / d.scale;
+    const logY = d.lastPhysY / d.scale;
+    const nextSide: "left" | "right" = logX + 16 < d.monX + d.monW / 2 ? "left" : "right";
+    const clampedY = Math.round(Math.min(Math.max(logY, d.monY + 48), d.monY + d.monH - 64 - 48));
+    onDock(nextSide, clampedY);
+    if (inTauri) {
+      const snapX = nextSide === "left" ? d.monX : d.monX + d.monW - 32;
+      void import("@tauri-apps/api/window")
+        .then(({ getCurrentWindow, LogicalPosition }) => getCurrentWindow().setPosition(new LogicalPosition(snapX, clampedY)))
+        .catch(() => {});
+    }
+  };
+
   return (
     <button
       type="button"
-      onClick={onExpand}
-      title={t(`远程会话进行中 · ${peerName} (${elapsed}) — 点击展开控制面板`, `Session active · ${peerName} (${elapsed}) — click to expand`)}
-      className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-l-full bg-accent text-on-accent shadow-float transition hover:brightness-110"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={finishDrag}
+      onPointerCancel={finishDrag}
+      onClick={() => {
+        if (suppressClick.current) {
+          suppressClick.current = false;
+          return;
+        }
+        onExpand();
+      }}
+      title={t(
+        `远程会话进行中 · ${peerName} (${elapsed}) — 点击展开，按住拖动可移动或切换左右贴边`,
+        `Session active · ${peerName} (${elapsed}) — click to expand, drag to move or switch side`,
+      )}
+      className={`no-drag flex h-full w-full cursor-grab flex-col items-center justify-center gap-1 bg-accent text-on-accent shadow-float transition hover:brightness-110 active:cursor-grabbing ${
+        side === "left" ? "rounded-r-full" : "rounded-l-full"
+      }`}
     >
       <span className="h-2 w-2 animate-pulse rounded-full bg-ok ring-2 ring-white/60" />
-      <ChevronLeft size={16} strokeWidth={2.5} />
+      {side === "left" ? <ChevronRight size={16} strokeWidth={2.5} /> : <ChevronLeft size={16} strokeWidth={2.5} />}
     </button>
   );
 }

@@ -881,7 +881,7 @@ index d77c306..a12bfd0 100644
          (q_min, q_max)
      }
 diff --git a/libs/scrap/src/common/codec.rs b/libs/scrap/src/common/codec.rs
-index 606a4be..84e1923 100644
+index 606a4be..15d7688 100644
 --- a/libs/scrap/src/common/codec.rs
 +++ b/libs/scrap/src/common/codec.rs
 @@ -284,7 +284,10 @@ impl Encoder {
@@ -954,6 +954,25 @@ index 606a4be..84e1923 100644
          let codec = if codec == "vp8" {
              PreferCodec::VP8
          } else if codec == "vp9" {
+@@ -935,12 +963,12 @@ pub fn base_bitrate(width: u32, height: u32) -> u32 {
+         (1366, 768, 1100),   // HD, 1049k pixels
+         (1440, 900, 1300),   // WXGA+, 1296k pixels
+         (1600, 900, 1500),   // HD+, 1440k pixels
+-        (1920, 1080, 2073),  // 1080p, 2073k pixels
+-        (2048, 1080, 2200),  // 2K DCI, 2211k pixels
+-        (2560, 1440, 3000),  // 2K QHD, 3686k pixels
+-        (3440, 1440, 4000),  // UWQHD, 4953k pixels
+-        (3840, 2160, 5000),  // 4K UHD, 8294k pixels
+-        (7680, 4320, 12000), // 8K UHD, 33177k pixels
++        (1920, 1080, 3600),  // 1080p, crisp desktop text
++        (2048, 1080, 3800),  // 2K DCI
++        (2560, 1440, 5400),  // 2K QHD
++        (3440, 1440, 6800),  // UWQHD
++        (3840, 2160, 9000),  // 4K UHD
++        (7680, 4320, 16000), // 8K UHD
+     ];
+     let pixels = width * height;
+ 
 @@ -1017,6 +1045,12 @@ pub fn codec_thread_num(limit: usize) -> usize {
      // libaom: MAX_NUM_THREADS = 64
      // libvpx: MAX_NUM_THREADS = 64
@@ -4607,10 +4626,10 @@ index 5a392bb..88e3e5b 100644
      super::uinput::prepare_layout(evt);
 diff --git a/src/server/own_ui_guard.rs b/src/server/own_ui_guard.rs
 new file mode 100644
-index 0000000..09bfe82
+index 0000000..512958c
 --- /dev/null
 +++ b/src/server/own_ui_guard.rs
-@@ -0,0 +1,905 @@
+@@ -0,0 +1,918 @@
 +//! Tether: input from a remote session never reaches Tether's own windows on this computer (the
 +//! incoming-connection window, TetherQS, the main window, Tether Manage). Only the person at the
 +//! computer can use them, so a technician cannot grant themselves permissions, approve consent
@@ -4644,8 +4663,18 @@ index 0000000..09bfe82
 +/// Alt / Win / Cmd held by remote input (bit 0 Alt, bit 1 Win/Cmd), for Alt+Tab and friends.
 +static HELD: AtomicU8 = AtomicU8::new(0);
 +
++/// Whether remote sessions may operate RemotePilot's own windows on this computer.
++/// Allowed by default so owners can manage their own RemotePilot instance remotely;
++/// set `allow-remote-own-ui = "N"` in Settings to lock RemotePilot windows to local input only.
++pub fn remote_ui_allowed() -> bool {
++    hbb_common::config::Config::get_option("allow-remote-own-ui") != "N"
++}
++
 +/// Whether a remote mouse event may be injected. Call right before injecting it.
 +pub fn mouse_allowed(evt_type: i32, buttons: i32) -> bool {
++    if remote_ui_allowed() {
++        return true;
++    }
 +    let allowed = mouse_step(&mut SWALLOWED.lock().unwrap(), evt_type, buttons, over_own_window);
 +    if !allowed {
 +        hbb_common::log::debug!("remote mouse event on a Tether window dropped");
@@ -4658,6 +4687,9 @@ index 0000000..09bfe82
 +
 +/// Whether a remote key event may be injected. Call right before injecting it.
 +pub fn key_allowed(evt: &KeyEvent) -> bool {
++    if remote_ui_allowed() {
++        return true;
++    }
 +    let allowed = key_step(&HELD, evt, foreground_is_own);
 +    if alt_alone_step(&ALT_ALONE, evt, allowed, foreground_is_own) {
 +        os::menu_mask();
@@ -4686,12 +4718,12 @@ index 0000000..09bfe82
 +
 +/// Touch zoom (Ctrl+wheel) over a Tether window.
 +pub fn scale_allowed() -> bool {
-+    !over_own_window()
++    remote_ui_allowed() || !over_own_window()
 +}
 +
 +/// For the technician notice only (no state change): would this event be dropped?
 +pub fn would_drop_mouse(evt_type: i32) -> bool {
-+    if evt_type != MOUSE_TYPE_DOWN {
++    if remote_ui_allowed() || evt_type != MOUSE_TYPE_DOWN {
 +        return false;
 +    }
 +    // macOS injects on the main queue: look where the moves queued before this click put the pointer.
@@ -4702,7 +4734,7 @@ index 0000000..09bfe82
 +}
 +
 +pub fn would_drop_key(evt: &KeyEvent) -> bool {
-+    (evt.down || evt.press) && !is_exit_key(evt, HELD.load(Ordering::Relaxed) != 0) && foreground_is_own()
++    !remote_ui_allowed() && (evt.down || evt.press) && !is_exit_key(evt, HELD.load(Ordering::Relaxed) != 0) && foreground_is_own()
 +}
 +
 +fn mouse_step(swallowed: &mut i32, evt_type: i32, buttons: i32, over: impl FnOnce() -> bool) -> bool {
@@ -5551,10 +5583,10 @@ index dac9754..ca2fdcb 100644
          let msg = Arc::new(msg);
          let mut lock = self.0.write().unwrap();
 diff --git a/src/server/video_qos.rs b/src/server/video_qos.rs
-index 96ffa63..bbb6a6c 100644
+index 96ffa63..dcec1c3 100644
 --- a/src/server/video_qos.rs
 +++ b/src/server/video_qos.rs
-@@ -48,7 +48,11 @@ delay:
+@@ -48,16 +48,31 @@ delay:
  */
  
  // Constants
@@ -5565,8 +5597,12 @@ index 96ffa63..bbb6a6c 100644
 +pub const FPS: u32 = 60;
  pub const MIN_FPS: u32 = 1;
  pub const MAX_FPS: u32 = 120;
++#[cfg(not(feature = "tauri"))]
  pub const INIT_FPS: u32 = 15;
-@@ -57,7 +61,15 @@ const MIN_AUTO_FPS: u32 = 5;
++#[cfg(feature = "tauri")]
++pub const INIT_FPS: u32 = 30;
+ const MIN_AUTO_FPS: u32 = 5;
+ 
  // Bitrate ratio constants for different quality levels
  const BR_MAX: f32 = 40.0; // 2000 * 2 / 100
  const BR_MIN: f32 = 0.2;
@@ -5583,7 +5619,7 @@ index 96ffa63..bbb6a6c 100644
  const MAX_BR_MULTIPLE: f32 = 1.0;
  
  const HISTORY_DELAY_LEN: usize = 2;
-@@ -297,6 +309,7 @@ pub struct VideoQoS {
+@@ -297,6 +312,7 @@ pub struct VideoQoS {
      adjust_ratio_instant: Instant,
      abr_config: bool,
      first_reply_adjusts_ratio: bool, // false on Linux, where it can create vaapi twice
@@ -5591,7 +5627,7 @@ index 96ffa63..bbb6a6c 100644
      #[cfg(test)]
      test_now: Option<Instant>,
  }
-@@ -312,6 +325,7 @@ impl Default for VideoQoS {
+@@ -312,6 +328,7 @@ impl Default for VideoQoS {
              adjust_ratio_instant: Instant::now(),
              abr_config: true,
              first_reply_adjusts_ratio: !cfg!(target_os = "linux"),
@@ -5599,7 +5635,7 @@ index 96ffa63..bbb6a6c 100644
              #[cfg(test)]
              test_now: None,
          }
-@@ -557,6 +571,11 @@ impl VideoQoS {
+@@ -557,6 +574,11 @@ impl VideoQoS {
                  fps = fps.max(min_fps);
              }
              fps = fps.max(MIN_AUTO_FPS.min(user_cap));
@@ -5611,7 +5647,7 @@ index 96ffa63..bbb6a6c 100644
              fps = user
                  .delay
                  .limit_fps_change(current_fps, fps, delay, bitrate_first, braked);
-@@ -566,6 +585,20 @@ impl VideoQoS {
+@@ -566,6 +588,20 @@ impl VideoQoS {
              reduce_bitrate = bitrate_first
                  && user.delay.needs_bitrate_reduction()
                  && user.delay.replies_after_bitrate_reduction.is_none();
@@ -5632,7 +5668,7 @@ index 96ffa63..bbb6a6c 100644
              fps = fps.clamp(MIN_FPS, user_cap);
              // first network delay message
              adjust_ratio = user.delay.fps.is_none();
-@@ -633,6 +666,49 @@ impl VideoQoS {
+@@ -633,6 +669,49 @@ impl VideoQoS {
      }
  }
  
@@ -5682,7 +5718,7 @@ index 96ffa63..bbb6a6c 100644
  // Common adjust functions
  impl VideoQoS {
      pub fn new_display(&mut self, video_service_name: String) {
-@@ -685,11 +761,11 @@ impl VideoQoS {
+@@ -685,11 +764,11 @@ impl VideoQoS {
              .1
      }
  
@@ -5696,7 +5732,7 @@ index 96ffa63..bbb6a6c 100644
          } else {
              None
          };
-@@ -886,6 +962,11 @@ impl RttCalculator {
+@@ -886,6 +965,11 @@ impl RttCalculator {
  mod tests {
      use super::*;
  
@@ -5708,7 +5744,7 @@ index 96ffa63..bbb6a6c 100644
      fn stable_qos() -> VideoQoS {
          let mut qos = VideoQoS::default();
          qos.advance_ms(2000);
-@@ -919,18 +1000,20 @@ mod tests {
+@@ -919,18 +1003,20 @@ mod tests {
      fn response_timeout_recovers_in_two_good_replies() {
          let mut qos = stable_qos();
          qos.user_delay_response_elapsed(1, 3000);
@@ -5732,7 +5768,7 @@ index 96ffa63..bbb6a6c 100644
              "one good reply must not restore the full frame rate"
          );
          qos.user_network_delay(1, 10);
-@@ -949,7 +1032,7 @@ mod tests {
+@@ -949,7 +1035,7 @@ mod tests {
          for _ in 0..2 {
              qos.user_network_delay(1, 1200);
          }
@@ -8072,10 +8108,10 @@ index 0000000..c634f32
 +}
 diff --git a/src/tauri_ui/remote.rs b/src/tauri_ui/remote.rs
 new file mode 100644
-index 0000000..e8c1928
+index 0000000..3972496
 --- /dev/null
 +++ b/src/tauri_ui/remote.rs
-@@ -0,0 +1,433 @@
+@@ -0,0 +1,449 @@
 +use std::{
 +    collections::HashMap,
 +    sync::{
@@ -8193,6 +8229,20 @@ index 0000000..e8c1928
 +    displays.iter().map(|d| (d.width as usize, d.height as usize)).collect()
 +}
 +
++fn resolutions_json(sr: &Option<SupportedResolutions>) -> Value {
++    Value::Array(
++        sr.as_ref()
++            .map(|s| {
++                s.resolutions
++                    .iter()
++                    .filter(|r| r.width > 0 && r.height > 0)
++                    .map(|r| json!({ "width": r.width, "height": r.height }))
++                    .collect()
++            })
++            .unwrap_or_default(),
++    )
++}
++
 +fn displays_json(displays: &[DisplayInfo]) -> Value {
 +    Value::Array(
 +        displays
@@ -8262,7 +8312,8 @@ index 0000000..e8c1928
 +        self.emit(
 +            "switch_display",
 +            json!({ "display": d.display, "x": d.x, "y": d.y, "width": d.width,
-+                    "height": d.height, "cursor_embedded": d.cursor_embedded }),
++                    "height": d.height, "cursor_embedded": d.cursor_embedded,
++                    "resolutions": resolutions_json(&d.resolutions.as_ref().cloned()) }),
 +        );
 +    }
 +
@@ -8275,6 +8326,7 @@ index 0000000..e8c1928
 +                "version": pi.version, "sas_enabled": pi.sas_enabled,
 +                "current_display": pi.current_display,
 +                "displays": displays_json(&pi.displays),
++                "resolutions": resolutions_json(&pi.resolutions.as_ref().cloned()),
 +            }),
 +        );
 +    }

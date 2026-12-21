@@ -25,7 +25,7 @@ export function saveSharpen(m: SharpenMode) {
 /** Shader strengths (k in the shader), chosen with e2e/sharpen-quality.mjs (docs/performance.md).
  * 0.2 on a scaled picture brings the text sharpness of soft pictures (key frames, H.264 at 1 Mbps)
  * to that of the ideally scaled original and lowers their error; well-coded ones gain ≤ 10 %. */
-export const AMOUNT = { scaled: 0.2, strong: 0.5 };
+export const AMOUNT = { scaled: 0.25, strong: 0.55 };
 
 type Size = { w: number; h: number };
 
@@ -53,9 +53,9 @@ void main() {
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-// Unsharp mask on luma (no colour fringes) from a 5-tap cross, applied only where the local
-// contrast is above compression noise (noise gate) and clamped per channel to the min/max of the
-// taps, so it can never overshoot the neighbourhood: no halos or ringing.
+// Exact pixel-center sampling (gl.NEAREST at 1:1 for zero softening, gl.LINEAR when scaled)
+// + clamped luma unsharp mask from a 5-tap cross (no colour fringes, no halos or ringing,
+// zero coordinate shift).
 const FS = `#version 300 es
 precision highp float;
 uniform sampler2D t;
@@ -76,7 +76,7 @@ void main() {
     vec3 mx = max(c, max(max(n, s), max(w, e)));
     float lc = dot(c, Y);
     float lap = lc - 0.25 * (dot(n, Y) + dot(s, Y) + dot(w, Y) + dot(e, Y));
-    float gate = smoothstep(0.02, 0.08, dot(mx - mn, Y));
+    float gate = smoothstep(0.015, 0.06, dot(mx - mn, Y));
     c = clamp(c + k * gate * lap, mn, mx);
   }
   o = vec4(bgra ? c.bgr : c, 1.0);
@@ -106,6 +106,7 @@ export class GlRenderer {
   private bgra = false;
   private ro: ResizeObserver | null = null;
   private u: { d: WebGLUniformLocation | null; k: WebGLUniformLocation | null; bgra: WebGLUniformLocation | null };
+  private filterLinear = true;
   private px = new Uint8Array(4);
 
   private constructor(
@@ -204,6 +205,14 @@ export class GlRenderer {
     const dst = { w: this.canvas.width, h: this.canvas.height };
     this.amount = sharpenAmount(this.mode, this.src, dst);
     const step = tapStep(this.src, dst);
+    const isScaled = Math.abs(dst.w - w) > 1 || Math.abs(dst.h - h) > 1;
+    // At 1:1 pixel mapping, use NEAREST so pixels map 1:1 with zero bilinear softening.
+    if (isScaled !== this.filterLinear) {
+      this.filterLinear = isScaled;
+      const f = isScaled ? gl.LINEAR : gl.NEAREST;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
+    }
     gl.viewport(0, 0, dst.w, dst.h);
     gl.uniform2f(this.u.d, step / w, step / h);
     gl.uniform1f(this.u.k, this.amount);
