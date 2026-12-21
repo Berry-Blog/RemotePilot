@@ -31,10 +31,11 @@ const HOST_BT601: VideoColorSpaceInit = { primaries: "bt709", transfer: "iec6196
 export function detectCodecString(codec: number, data?: Uint8Array): string {
   if (codec === CODEC.vp9 && data && data.length >= 1 && (data[0] & 0xc0) === 0x80) {
     // VP9 uncompressed header: bit5 = profile_low_bit, bit4 = profile_high_bit.
+    // Level 5.1 ("51") supports up to 4K@60fps; Level 1.0 ("10") was capped at 192×192 in spec.
     const profile = ((data[0] >> 5) & 1) | (((data[0] >> 4) & 1) << 1);
-    if (profile === 1) return "vp09.01.10.08"; // 4:4:4 / 4:2:2 8-bit
-    if (profile === 2) return "vp09.02.10.10";
-    if (profile === 3) return "vp09.03.10.10";
+    if (profile === 1) return "vp09.01.51.08"; // 4:4:4 / 4:2:2 8-bit
+    if (profile === 2) return "vp09.02.51.10";
+    if (profile === 3) return "vp09.03.51.10";
     return "vp09.00.10.08";
   }
   if (codec === CODEC.av1 && data && data.length >= 4) {
@@ -541,7 +542,7 @@ export class VideoPipeline {
     this.decoder = dec;
     this.decodedSinceConfigure = 0;
     const baseName = Object.entries(CODEC).find(([, v]) => v === codec)?.[0]?.toUpperCase() ?? "";
-    const is444 = this.codecStr === "vp09.01.10.08" || this.codecStr === "vp09.03.10.10" || this.codecStr === "av01.1.08M.08";
+    const is444 = this.codecStr.startsWith("vp09.01.") || this.codecStr.startsWith("vp09.03.") || this.codecStr.startsWith("av01.1.");
     this.stats.codec = is444 ? `${baseName} 4:4:4` : baseName;
   }
 

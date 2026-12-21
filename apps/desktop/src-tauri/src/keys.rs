@@ -472,6 +472,44 @@ pub fn release(key: &str) {
     send(key, outs, 0);
 }
 
+/// Release every tracked held key AND explicitly send key-ups for all standard modifiers.
+/// Recovers cleanly if the remote OS dropped a key-up (e.g. after UAC or an elevated window).
+pub fn force_release_modifiers(key: &str) {
+    release(key);
+    let mods = [
+        K::ControlLeft,
+        K::ControlRight,
+        K::ShiftLeft,
+        K::ShiftRight,
+        K::Alt,
+        K::AltGr,
+        K::MetaLeft,
+        K::MetaRight,
+    ];
+    let outs: Vec<Out> = mods.into_iter().map(|k| Out::Key(k, false)).collect();
+    send(key, outs, 0);
+}
+
+/// Send a shortcut chord cleanly without going through `Mapper` held state, with a brief hold
+/// delay between press and release plus a trailing modifier safety release so keys never stick.
+pub fn send_chord(key: &str, chord: &[Key]) {
+    release(key);
+    let key = key.to_owned();
+    let ks: Vec<Key> = chord.to_vec();
+    std::thread::spawn(move || {
+        let downs: Vec<Out> = ks.iter().map(|&k| Out::Key(k, true)).collect();
+        send(&key, downs, 0);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let ups: Vec<Out> = ks.iter().rev().map(|&k| Out::Key(k, false)).collect();
+        send(&key, ups, 0);
+        let mod_ups: Vec<Out> = ks.iter().copied().filter(|&k| is_mod(k)).map(|k| Out::Key(k, false)).collect();
+        if !mod_ups.is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            send(&key, mod_ups, 0);
+        }
+    });
+}
+
 pub fn forget(key: &str) {
     let mut st = STATE.lock().unwrap();
     st.sessions.remove(key);

@@ -14,11 +14,11 @@ describe("decoderConfig", () => {
     // VP9 Profile 0: frame_marker=2 (0x80), profile_low=0, profile_high=0 -> 0x82
     expect(detectCodecString(CODEC.vp9, new Uint8Array([0x82, 0x49, 0x83, 0x42]))).toBe("vp09.00.10.08");
     // VP9 Profile 1 (4:4:4): frame_marker=2 (0x80), profile_low=1 (0x20), profile_high=0 -> 0xa2
-    expect(detectCodecString(CODEC.vp9, new Uint8Array([0xa2, 0x49, 0x83, 0x42]))).toBe("vp09.01.10.08");
+    expect(detectCodecString(CODEC.vp9, new Uint8Array([0xa2, 0x49, 0x83, 0x42]))).toBe("vp09.01.51.08");
     // AV1 OBU_SEQUENCE_HEADER (type=1 -> 0x0a with has_size=1), size=2, seq_profile=0 (0x00) vs 1 (0x20)
     expect(detectCodecString(CODEC.av1, new Uint8Array([0x0a, 0x02, 0x00, 0x00]))).toBe("av01.0.08M.08");
     expect(detectCodecString(CODEC.av1, new Uint8Array([0x0a, 0x02, 0x20, 0x00]))).toBe("av01.1.08M.08");
-    expect(decoderConfig(CODEC.vp9, "vp09.01.10.08").codec).toBe("vp09.01.10.08");
+    expect(decoderConfig(CODEC.vp9, "vp09.01.51.08").codec).toBe("vp09.01.51.08");
   });
 
   it("crops 64px superblock padding (e.g. VP9 4:4:4 1984x1080 -> 1920x1080)", () => {

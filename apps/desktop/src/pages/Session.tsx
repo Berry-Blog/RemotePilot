@@ -49,6 +49,7 @@ import { AgentDialog } from "../components/AgentDialog";
 import { AGENT_MENU, agentMenu } from "../lib/agent";
 import { loadPerms, usePerms } from "../lib/signin";
 import { ADMIN_ON, elevationError, hostNote, NOTE_TEXT, UAC_SETTLE_MS, uacOutcome, type HostNote } from "../lib/elevation";
+import { classifyInSessionNotice } from "../lib/sessionNotice";
 
 interface Display {
   x: number;
@@ -753,6 +754,13 @@ function RemoteView({
       );
     if (type === "connecting") return setPhase({ kind: "connecting", text: friendly(text) || "Connecting…" });
     if (type === "success" || type === "info" || type === "nocancel-info") return;
+    // Privacy Screen, Virtual Display, and other non-fatal in-session notices must NEVER black-screen the live desktop.
+    const notice = classifyInSessionNotice(type, title, text, everConnected.current);
+    if (notice) {
+      if (notice.kind === "privacy") setPrivacyOn(notice.active);
+      if (notice.kind === "vdd") setVddOn(notice.active);
+      return toast.show(t(notice.zh, notice.en), 5500);
+    }
     if (text.toLowerCase().includes("waiting") || type.includes("wait")) return setPhase({ kind: "connecting", text: "Waiting for the person at the remote computer to click Accept…" });
     // Only a session that was working reconnects on its own; a first connect shows the error.
     if (everConnected.current) {
@@ -1109,13 +1117,18 @@ function RemoteView({
 
   const toggleI444 = (on: boolean) => {
     setI444(on);
-    savePeerPrefs(peer, { i444: on });
+    const patch: { i444: boolean; codec?: string } = { i444: on };
+    if (on && (codecPref === "h264" || codecPref === "h265")) {
+      setCodecPref("auto");
+      patch.codec = "auto";
+    }
+    savePeerPrefs(peer, patch);
     invoke("session_i444", { key, enable: on }).then(
       () =>
         toast.show(
           on
-            ? t("已开启 4:4:4 真彩清晰文字（自动切换 VP9 4:4:4 全色度编码）", "True-color 4:4:4 enabled (VP9 4:4:4)")
-            : t("已关闭 4:4:4（恢复 GPU 硬编 + 静止无损 RGB 文字精修）", "4:4:4 disabled (GPU H.265 + lossless still text)"),
+            ? t("已切换 4:4:4 全色度（VP9 软编，滚动彩色文字无色边）", "Switched to 4:4:4 full chroma (VP9 CPU)")
+            : t("已切回 GPU 硬编 + 静止无损 RGB 文字精修（最流畅低延迟）", "Restored GPU H.265 + lossless still text"),
         ),
       () => {},
     );
@@ -1125,8 +1138,10 @@ function RemoteView({
     const next = !privacyOn;
     act(
       invoke("session_privacy_mode", { key, enable: next }).then(() => {
-        setPrivacyOn(next);
-        toast.show(next ? t("已开启隐私屏（对方屏幕黑屏防偷窥）", "Privacy screen enabled") : t("已关闭隐私屏，对方屏幕恢复显示", "Privacy screen disabled"));
+        toast.show(
+          next ? t("正在请求开启远程隐私屏…", "Requesting privacy screen…") : t("正在请求关闭远程隐私屏…", "Disabling privacy screen…"),
+          2200,
+        );
       }),
     );
   };
@@ -1143,15 +1158,36 @@ function RemoteView({
 
   const toggleVdd = () => {
     const next = !vddOn;
+    setVddOn(next);
     act(
-      invoke("session_virtual_display", { key, index: 0, enable: next }).then(() => {
-        setVddOn(next);
-        toast.show(next ? t("已请求开启远程虚拟显示器", "Virtual display requested") : t("已请求关闭远程虚拟显示器", "Virtual display disabled"));
-      }),
+      invoke("session_virtual_display", { key, index: 0, enable: next }).then(
+        () => {
+          toast.show(
+            next ? t("正在请求开启远程虚拟显示器…", "Requesting virtual display…") : t("已请求关闭远程虚拟显示器", "Virtual display disabled"),
+            2500,
+          );
+        },
+        (e) => {
+          setVddOn(!next);
+          throw e;
+        },
+      ),
     );
   };
 
+  const remoteElevated = !!info?.sas_enabled || adminOn === true;
+
   const sendShortcut = (action: string, label: string) => {
+    if (action === "task-manager" && !remoteElevated) {
+      toast.show(
+        t(
+          "远程电脑未运行系统服务/管理员权限，直接打开任务管理器会触发 Windows 权限隔离导致无法点击桌面。请先在远程电脑「设置 → 安装系统服务」或启用管理员权限后再使用。",
+          "Remote PC is not running as a system service/admin: opening Task Manager triggers Windows UIPI and blocks remote clicks. Install the RemotePilot service in Settings on the remote PC first.",
+        ),
+        7000,
+      );
+      return;
+    }
     act(
       invoke("session_shortcut", { key, action }).then(() => {
         toast.show(t(`已发送快捷操作：${label}`, `Sent shortcut: ${label}`));
@@ -1236,10 +1272,19 @@ function RemoteView({
         }}
         i444={i444}
         onI444={toggleI444}
+        activeCodec={vstats?.codec || quality.codec || ""}
+        exactHeld={vstats?.exactHeld ?? 0}
+        exactTotal={vstats?.exactTotal ?? 0}
         codec={codecPref}
         onCodec={(c) => {
           setCodecPref(c);
-          savePeerPrefs(peer, { codec: c });
+          const patch: { codec: string; i444?: boolean } = { codec: c };
+          if ((c === "h264" || c === "h265") && i444) {
+            setI444(false);
+            patch.i444 = false;
+            invoke("session_i444", { key, enable: false }).catch(() => {});
+          }
+          savePeerPrefs(peer, patch);
           invoke("session_codec", { key, codec: c }).then(
             () => toast.show(t(`已切换视频编码偏好：${c === "auto" ? "自动" : c.toUpperCase()}`, `Codec preference: ${c}`)),
             () => {},
@@ -1281,6 +1326,11 @@ function RemoteView({
           mac={/mac/i.test(info?.platform ?? "")}
           onChange={setKeyboard}
           onForceQuit={() => act(invoke("session_mac_force_quit", { key }))}
+          onReleaseKeys={() =>
+            invoke("session_release_keys", { key })
+              .then(() => toast.show(t("已释放远程所有卡住的修饰键（Ctrl/Shift/Alt/Win）", "Released all remote modifier keys")))
+              .catch(() => {})
+          }
         />
       )}
       <button
@@ -1807,6 +1857,7 @@ function KeyboardMenu({
   mac,
   onChange,
   onForceQuit,
+  onReleaseKeys,
 }: {
   open: boolean;
   onToggle: () => void;
@@ -1815,6 +1866,7 @@ function KeyboardMenu({
   mac: boolean;
   onChange: (v: Partial<Record<"shortcuts" | "systemKeys" | "altTabRemote", boolean>>) => void;
   onForceQuit: () => void;
+  onReleaseKeys: () => void;
 }) {
   const { t } = useLang();
   const item = (label: string, hint: string, on: boolean | null, run: () => void) => (
@@ -1857,6 +1909,12 @@ function KeyboardMenu({
           {kbd.hook && item(t("转发系统组合键", "Send system keys"), t("窗口激活时将 Win、Win+R、Alt+Space 等发送至远端；按 Ctrl+Alt+Home 可切回本机。", "Win, Win+R, Alt+Space, Alt+Esc, Ctrl+Esc go to the remote PC while active."), kbd.system_keys, () => onChange({ systemKeys: !kbd.system_keys }))}
           {kbd.hook && kbd.system_keys && item(t("转发 Alt+Tab", "Send Alt+Tab"), t("关闭时 Alt+Tab 仅切换本机窗口。", "Off: Alt+Tab switches windows on this PC."), kbd.alt_tab_remote, () => onChange({ altTabRemote: !kbd.alt_tab_remote }))}
           {mac && item(t("发送 ⌘⌥Esc", "Send ⌘⌥Esc"), t("在 Mac 上打开强制退出应用窗口", "Force Quit Applications on the Mac"), null, onForceQuit)}
+          {item(
+            t("释放卡键（Ctrl / Shift / Alt / Win）", "Release stuck modifier keys"),
+            t("若远程点击或打字异常，可一键强制抬起所有修饰键", "Send explicit key-ups for Ctrl, Shift, Alt and Win on the remote PC"),
+            null,
+            onReleaseKeys,
+          )}
         </div>
       )}
     </div>
@@ -1967,23 +2025,33 @@ function ActionsMenu({
               <div className="px-2.5 pb-1 text-[11px] text-white/45">{t("快捷系统操作", "System shortcuts")}</div>
               <div className="grid grid-cols-2 gap-1 px-1.5 pb-1">
                 {[
-                  ["task-manager", t("任务管理器", "Task Mgr")],
+                  ["task-manager", service || adminOn === true ? t("任务管理器", "Task Mgr") : t("任务管理器 (需提权)", "Task Mgr (Admin)")],
                   ["show-desktop", t("显示桌面", "Desktop")],
                   ["explorer", t("资源管理器", "Explorer")],
                   ["run-dialog", t("运行 (Win+R)", "Run")],
-                ].map(([actId, lbl]) => (
-                  <button
-                    key={actId}
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onShortcut(actId, lbl);
-                    }}
-                    className="rounded-lg bg-white/8 px-2 py-1.5 text-center text-footnote text-white/85 transition hover:bg-white/15"
-                  >
-                    {lbl}
-                  </button>
-                ))}
+                ].map(([actId, lbl]) => {
+                  const needsAdmin = actId === "task-manager" && !(service || adminOn === true);
+                  return (
+                    <button
+                      key={actId}
+                      type="button"
+                      title={
+                        needsAdmin
+                          ? t("需远程电脑安装系统服务（否则会触发 Windows 权限隔离导致无法点击）", "Requires system service on remote PC to avoid Windows UIPI click lock")
+                          : undefined
+                      }
+                      onClick={() => {
+                        onClose();
+                        onShortcut(actId, lbl);
+                      }}
+                      className={`rounded-lg px-2 py-1.5 text-center text-footnote transition ${
+                        needsAdmin ? "bg-white/5 text-white/50 hover:bg-white/10" : "bg-white/8 text-white/85 hover:bg-white/15"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  );
+                })}
               </div>
               <div className="mx-2 my-1.5 border-t border-white/10" />
             </>
@@ -2044,6 +2112,9 @@ function DisplayMenu({
   onFps,
   i444,
   onI444,
+  activeCodec,
+  exactHeld,
+  exactTotal,
   codec,
   onCodec,
   sharpen,
@@ -2068,6 +2139,9 @@ function DisplayMenu({
   onFps: (f: number) => void;
   i444: boolean;
   onI444: (on: boolean) => void;
+  activeCodec: string;
+  exactHeld: number;
+  exactTotal: number;
   codec: string;
   onCodec: (c: string) => void;
   sharpen: SharpenMode;
@@ -2230,9 +2304,18 @@ function DisplayMenu({
 
           {/* 4:4:4 switch */}
           <div className="mb-2.5 flex items-center justify-between gap-2 border-t border-white/10 px-1 pt-2">
-            <div>
+            <div className="min-w-0">
               <div className="text-caption text-white/90">{t("4:4:4 全色度（软编）", "4:4:4 Full Chroma (CPU)")}</div>
-              <div className="text-[11px] text-white/45">{t("默认 GPU 硬编+静止无损已最流畅清晰；开此项会走软编，延迟略高", "Default GPU + lossless still is fastest; 4:4:4 uses CPU VP9")}</div>
+              <div className="text-[11px] text-white/45">
+                {t("静止画面默认已有无损 RGB；开此项可在滚动/拖动时保持全色度（CPU VP9 软编，延迟略高）", "Still screens already get lossless RGB; 4:4:4 keeps full chroma in motion (CPU VP9).")}
+              </div>
+              {activeCodec && (
+                <div className="mt-0.5 truncate font-mono text-[10px] text-accent">
+                  {t("当前生效：", "Active: ")}
+                  {activeCodec}
+                  {exactHeld > 0 && exactTotal > 0 ? t(` · 无损RGB ${exactHeld}/${exactTotal}`, ` · RGB ${exactHeld}/${exactTotal}`) : ""}
+                </div>
+              )}
             </div>
             <button
               type="button"

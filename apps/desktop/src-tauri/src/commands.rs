@@ -327,10 +327,10 @@ fn session_keyboard(
     with_session(&key, |_| keys::settings(&key, shortcuts, system_keys, alt_tab_remote, pause))
 }
 
-/// Key-ups for every key still held on the remote side.
+/// Key-ups for every key still held on the remote side (plus explicit modifier recovery).
 #[tauri::command]
 fn session_release_keys(key: String) {
-    keys::release(&key);
+    keys::force_release_modifiers(&key);
 }
 
 /// Cmd+Option+Esc (Force Quit Applications) on a Mac host.
@@ -384,8 +384,10 @@ fn session_privacy_supported(key: String) -> R<bool> {
 #[tauri::command]
 fn session_privacy_mode(key: String, enable: bool) -> R<()> {
     hbb_common::log::info!("privacy mode {enable} requested by viewer");
+    // Pass empty impl_key so the host auto-selects its best supported implementation
+    // (`privacy_mode_impl_exclude_from_capture` on Win10 2004+/Win11, `macos` on macOS).
     with_session(&key, |s| {
-        s.toggle_privacy_mode("privacy-mode-impl-mag".to_owned(), enable);
+        s.toggle_privacy_mode(String::new(), enable);
     })
 }
 
@@ -417,12 +419,7 @@ fn session_shortcut(key: String, action: String) -> R<()> {
         _ => return Err("unknown shortcut action".to_owned()),
     };
     with_session(&key, |_| {
-        for &k in chord {
-            keys::webview_input(&key, k, true, "", 0);
-        }
-        for &k in chord.iter().rev() {
-            keys::webview_input(&key, k, false, "", 0);
-        }
+        keys::send_chord(&key, chord);
     })
 }
 
@@ -542,8 +539,24 @@ fn session_fps(key: String, fps: i32) -> R<()> {
 fn session_i444(key: String, enable: bool) -> R<()> {
     hbb_common::log::info!("i444 true-color mode {enable} requested by the viewer");
     with_session(&key, |s| {
-        s.set_option("i444".to_owned(), if enable { "Y".to_owned() } else { String::new() });
+        let want = if enable { "Y" } else { "" };
+        let prev = s.get_option("i444".to_owned());
+        let mut changed = prev != want;
+        if enable {
+            // H.264 / H.265 hardware encoders are 4:2:0 only; switch codec preference back to
+            // auto so the host negotiates VP9/AV1 4:4:4 immediately.
+            let cur = s.get_option("codec-preference".to_owned());
+            if cur == "h264" || cur == "h265" {
+                s.set_option("codec-preference".to_owned(), "auto".to_owned());
+                changed = true;
+            }
+        }
+        s.set_option("i444".to_owned(), want.to_owned());
         s.update_supported_decodings();
+        // Force an immediate encoder switch & keyframe when toggled mid-session (even on a still screen).
+        if changed {
+            s.refresh_video(0);
+        }
     })
 }
 
@@ -719,8 +732,12 @@ fn session_webcodecs_failed(key: String, codec: u8, display: i32) -> R<()> {
 fn session_codec(key: String, codec: String) -> R<()> {
     hbb_common::log::info!("codec preference {codec} requested by the viewer");
     with_session(&key, |s| {
+        let changed = s.get_option("codec-preference".to_owned()) != codec;
         s.set_option("codec-preference".to_owned(), codec);
         s.update_supported_decodings();
+        if changed {
+            s.refresh_video(0);
+        }
     })
 }
 

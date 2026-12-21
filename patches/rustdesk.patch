@@ -319,6 +319,67 @@ index 5f5bf8f..1228f95 100644
  /// Maximum number of files allowed during a single file transfer request.
  ///
  /// Key: `file-transfer-max-files`.
+diff --git a/libs/base/src/platform/windows.rs b/libs/base/src/platform/windows.rs
+index 7481631..7ea3ddc 100644
+--- a/libs/base/src/platform/windows.rs
++++ b/libs/base/src/platform/windows.rs
+@@ -157,6 +157,11 @@ pub fn sync_cpu_usage(cpu_usage: Option<f64>) {
+     log::info!("cpu usage synced: {:?}", cpu_usage);
+ }
+ 
++#[link(name = "ntdll")]
++extern "system" {
++    fn RtlGetVersion(lpVersionInformation: *mut OSVERSIONINFOEXW) -> i32;
++}
++
+ // https://learn.microsoft.com/en-us/windows/win32/sysinfo/targeting-your-application-at-windows-8-1
+ // https://github.com/nodejs/node-convergence-archive/blob/e11fe0c2777561827cdb7207d46b0917ef3c42a7/deps/uv/src/win/util.c#L780
+ pub fn is_windows_version_or_greater(
+@@ -166,6 +171,29 @@ pub fn is_windows_version_or_greater(
+     service_pack_major: u32,
+     service_pack_minor: u32,
+ ) -> bool {
++    // RtlGetVersion returns the real Windows 10/11 build number even when the executable
++    // does not carry an application compatibility manifest (VerifyVersionInfoW otherwise
++    // lies and caps the reported version at Windows 8 / 6.2.9200).
++    let mut real: OSVERSIONINFOEXW = unsafe { std::mem::zeroed() };
++    real.dwOSVersionInfoSize = std::mem::size_of::<OSVERSIONINFOEXW>() as DWORD;
++    if unsafe { RtlGetVersion(&mut real) } == 0 && real.dwMajorVersion > 0 {
++        let actual = (
++            real.dwMajorVersion as u32,
++            real.dwMinorVersion as u32,
++            real.dwBuildNumber as u32,
++            real.wServicePackMajor as u32,
++            real.wServicePackMinor as u32,
++        );
++        let required = (
++            os_major,
++            os_minor,
++            build_number,
++            service_pack_major,
++            service_pack_minor,
++        );
++        return actual >= required;
++    }
++
+     let mut osvi: OSVERSIONINFOEXW = unsafe { std::mem::zeroed() };
+     osvi.dwOSVersionInfoSize = std::mem::size_of::<OSVERSIONINFOEXW>() as DWORD;
+     osvi.dwMajorVersion = os_major as _;
+@@ -196,3 +224,14 @@ pub fn is_windows_version_or_greater(
+ 
+     result == TRUE
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::is_windows_version_or_greater;
++
++    #[test]
++    fn rtl_get_version_detects_win10_or_newer_without_manifest() {
++        assert!(is_windows_version_or_greater(10, 0, 10240, 0, 0));
++        assert!(!is_windows_version_or_greater(99, 0, 0, 0, 0));
++    }
++}
 diff --git a/libs/clipboard/src/platform/unix/macos/paste_observer.rs b/libs/clipboard/src/platform/unix/macos/paste_observer.rs
 index 01e8b6c..b265ed7 100644
 --- a/libs/clipboard/src/platform/unix/macos/paste_observer.rs
@@ -3609,6 +3670,423 @@ index 356ea4a..8f00048 100644
      #[test]
      fn a_probing_login_asks_for_the_tunnel() {
          let rt = tokio::runtime::Builder::new_current_thread()
+diff --git a/src/privacy_mode/win_exclude_from_capture.rs b/src/privacy_mode/win_exclude_from_capture.rs
+index 854efa7..4c6b760 100644
+--- a/src/privacy_mode/win_exclude_from_capture.rs
++++ b/src/privacy_mode/win_exclude_from_capture.rs
+@@ -1,11 +1,409 @@
+-use base::platform::windows::is_windows_version_or_greater;
++//! Native Windows 10 2004+ / Windows 11 privacy screen using `WDA_EXCLUDEFROMCAPTURE`.
++//!
++//! Creates click-through topmost opaque black curtain windows covering every monitor and marks
++//! each window with `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` (`0x11`), verifying
++//! via `GetWindowDisplayAffinity` before showing. Physical monitors turn black while DXGI/GDI
++//! screen capture completely excludes the curtain, so the remote viewer sees the live desktop
++//! without any DLL injection (`WindowInjection.dll` is not needed).
+ 
+-pub use super::win_topmost_window::PrivacyModeImpl;
++use super::{PrivacyMode, PrivacyModeState, INVALID_PRIVACY_MODE_CONN_ID};
++use base::platform::windows::is_windows_version_or_greater;
++use hbb_common::{allow_err, bail, log, ResultType};
++use std::{
++    io::Error,
++    mem::size_of,
++    ptr::null_mut,
++    sync::{
++        mpsc,
++        Mutex,
++    },
++    time::Duration,
++};
++use winapi::{
++    shared::{
++        minwindef::{BOOL, DWORD, FALSE, LPARAM, LRESULT, TRUE, UINT, WPARAM},
++        windef::{HBRUSH, HDC, HMONITOR, HWND, RECT},
++    },
++    um::{
++        errhandlingapi::GetLastError,
++        libloaderapi::GetModuleHandleW,
++        processthreadsapi::GetCurrentThreadId,
++        wingdi::{GetStockObject, SetBkMode, SetTextColor, BLACK_BRUSH, RGB, TRANSPARENT},
++        winuser::*,
++    },
++};
+ 
+ pub(super) const PRIVACY_MODE_IMPL: &str = super::PRIVACY_MODE_IMPL_WIN_EXCLUDE_FROM_CAPTURE;
+ 
++const WDA_EXCLUDEFROMCAPTURE: DWORD = 0x0000_0011;
++const WM_PRIVACY_STOP: UINT = WM_APP + 17;
++const TOPMOST_TIMER_ID: usize = 1;
++const ERROR_CLASS_ALREADY_EXISTS: DWORD = 1410;
++
++#[link(name = "user32")]
++extern "system" {
++    fn SetWindowDisplayAffinity(hwnd: HWND, dwAffinity: DWORD) -> BOOL;
++    fn GetWindowDisplayAffinity(hwnd: HWND, pdwAffinity: *mut DWORD) -> BOOL;
++}
++
++static ACTIVE_HWNDS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
++
+ pub(super) fn is_supported() -> bool {
+     // https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity
+-    // https://en.wikipedia.org/wiki/Windows_10_version_history
+     is_windows_version_or_greater(10, 0, 19041, 0, 0)
+ }
++
++pub struct PrivacyModeImpl {
++    impl_key: String,
++    conn_id: i32,
++    ui_thread_id: DWORD,
++}
++
++impl PrivacyModeImpl {
++    pub fn new(impl_key: &str) -> Self {
++        Self {
++            impl_key: impl_key.to_owned(),
++            conn_id: INVALID_PRIVACY_MODE_CONN_ID,
++            ui_thread_id: 0,
++        }
++    }
++
++    fn stop_curtain(&mut self) {
++        let tid = std::mem::replace(&mut self.ui_thread_id, 0);
++        if tid != 0 {
++            unsafe {
++                PostThreadMessageW(tid, WM_PRIVACY_STOP, 0, 0);
++            }
++        }
++    }
++}
++
++impl Drop for PrivacyModeImpl {
++    fn drop(&mut self) {
++        if self.conn_id != INVALID_PRIVACY_MODE_CONN_ID || self.ui_thread_id != 0 {
++            allow_err!(self.turn_off_privacy(INVALID_PRIVACY_MODE_CONN_ID, None));
++        }
++    }
++}
++
++impl PrivacyMode for PrivacyModeImpl {
++    fn is_async_privacy_mode(&self) -> bool {
++        false
++    }
++
++    fn init(&self) -> ResultType<()> {
++        Ok(())
++    }
++
++    fn clear(&mut self) {
++        allow_err!(self.turn_off_privacy(INVALID_PRIVACY_MODE_CONN_ID, None));
++    }
++
++    fn turn_on_privacy(&mut self, conn_id: i32) -> ResultType<bool> {
++        if self.check_on_conn_id(conn_id)? {
++            log::debug!("Privacy mode (exclude_from_capture) of conn {} is already on", conn_id);
++            return Ok(true);
++        }
++        if !is_supported() {
++            bail!("Privacy mode requires Windows 10 2004 or later");
++        }
++
++        // Stop any stale curtain before starting a fresh one.
++        self.stop_curtain();
++
++        let (tx, rx) = mpsc::channel::<Result<DWORD, String>>();
++        std::thread::Builder::new()
++            .name("rp-privacy-curtain".to_owned())
++            .spawn(move || run_curtain_thread(tx))
++            .map_err(|e| hbb_common::anyhow::anyhow!("Failed to spawn privacy curtain thread: {e}"))?;
++
++        let tid = match rx.recv_timeout(Duration::from_secs(3)) {
++            Ok(Ok(tid)) => tid,
++            Ok(Err(e)) => bail!(e),
++            Err(e) => bail!("Timed out starting privacy screen: {e}"),
++        };
++
++        self.ui_thread_id = tid;
++        self.conn_id = conn_id;
++
++        if let Err(e) = super::win_input::hook() {
++            let msg = e.to_string();
++            if !msg.contains("Already hooked") {
++                log::warn!("Privacy curtain active, but local input hook failed: {msg}");
++            }
++        }
++
++        log::info!("Native WDA_EXCLUDEFROMCAPTURE privacy screen enabled for conn {}", conn_id);
++        Ok(true)
++    }
++
++    fn turn_off_privacy(
++        &mut self,
++        conn_id: i32,
++        state: Option<PrivacyModeState>,
++    ) -> ResultType<()> {
++        self.check_off_conn_id(conn_id)?;
++        let _ = super::win_input::unhook();
++        self.stop_curtain();
++
++        if self.conn_id != INVALID_PRIVACY_MODE_CONN_ID {
++            let owner = self.conn_id;
++            self.conn_id = INVALID_PRIVACY_MODE_CONN_ID;
++            if let Some(state) = state {
++                let impl_key = self.impl_key.clone();
++                // Spawn off-thread so calling from inside win_input's LL keyboard hook (Ctrl+P)
++                // never stalls or deadlocks the hook thread.
++                std::thread::spawn(move || {
++                    allow_err!(super::set_privacy_mode_state(owner, state, impl_key, 1_000));
++                });
++            }
++        }
++        log::info!("Native WDA_EXCLUDEFROMCAPTURE privacy screen disabled");
++        Ok(())
++    }
++
++    #[inline]
++    fn pre_conn_id(&self) -> i32 {
++        self.conn_id
++    }
++
++    #[inline]
++    fn get_impl_key(&self) -> &str {
++        &self.impl_key
++    }
++}
++
++fn wide(s: &str) -> Vec<u16> {
++    s.encode_utf16().chain(std::iter::once(0)).collect()
++}
++
++fn enum_monitors() -> Result<Vec<RECT>, String> {
++    unsafe extern "system" fn cb(
++        hmon: HMONITOR,
++        _hdc: HDC,
++        _rect: *mut RECT,
++        lparam: LPARAM,
++    ) -> BOOL {
++        let list = &mut *(lparam as *mut Vec<RECT>);
++        let mut info: MONITORINFO = std::mem::zeroed();
++        info.cbSize = size_of::<MONITORINFO>() as DWORD;
++        if GetMonitorInfoW(hmon, &mut info) != FALSE {
++            list.push(info.rcMonitor);
++        }
++        TRUE
++    }
++    let mut rects = Vec::new();
++    let ok = unsafe {
++        EnumDisplayMonitors(
++            null_mut(),
++            null_mut(),
++            Some(cb),
++            &mut rects as *mut Vec<RECT> as LPARAM,
++        )
++    };
++    if ok == FALSE {
++        return Err(format!("EnumDisplayMonitors failed: {}", Error::last_os_error()));
++    }
++    if rects.is_empty() {
++        return Err("No physical monitor found for privacy screen".to_owned());
++    }
++    Ok(rects)
++}
++
++unsafe extern "system" fn curtain_wnd_proc(
++    hwnd: HWND,
++    msg: UINT,
++    wparam: WPARAM,
++    lparam: LPARAM,
++) -> LRESULT {
++    match msg {
++        WM_NCHITTEST => HTTRANSPARENT,
++        WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
++        WM_ERASEBKGND => 1,
++        WM_PAINT => {
++            let mut ps: PAINTSTRUCT = std::mem::zeroed();
++            let hdc = BeginPaint(hwnd, &mut ps);
++            if !hdc.is_null() {
++                let mut rc: RECT = std::mem::zeroed();
++                GetClientRect(hwnd, &mut rc);
++                FillRect(hdc, &rc, GetStockObject(BLACK_BRUSH as _) as HBRUSH);
++                // Subtle low-contrast corner hint on the physical screen only (never captured).
++                SetBkMode(hdc, TRANSPARENT as _);
++                SetTextColor(hdc, RGB(46, 46, 46));
++                let mut hint_rc = rc;
++                hint_rc.right = (hint_rc.right - 24).max(hint_rc.left);
++                hint_rc.bottom = (hint_rc.bottom - 20).max(hint_rc.top);
++                let mut text = wide("RemotePilot 隐私保护已开启 · 按 Ctrl+P 退出");
++                DrawTextW(
++                    hdc,
++                    text.as_mut_ptr(),
++                    (text.len() - 1) as i32,
++                    &mut hint_rc,
++                    DT_RIGHT | DT_BOTTOM | DT_SINGLELINE | DT_NOPREFIX,
++                );
++                EndPaint(hwnd, &ps);
++            }
++            0
++        }
++        WM_TIMER if wparam == TOPMOST_TIMER_ID => {
++            if let Ok(list) = ACTIVE_HWNDS.lock() {
++                for &h in list.iter() {
++                    let h = h as HWND;
++                    if !h.is_null() && IsWindow(h) != FALSE {
++                        SetWindowPos(
++                            h,
++                            HWND_TOPMOST,
++                            0,
++                            0,
++                            0,
++                            0,
++                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
++                        );
++                    }
++                }
++            }
++            0
++        }
++        WM_DESTROY => 0,
++        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
++    }
++}
++
++fn run_curtain_thread(tx: mpsc::Sender<Result<DWORD, String>>) {
++    unsafe {
++        let hinst = GetModuleHandleW(null_mut());
++        let class_name = wide("RemotePilotPrivacyCurtainClass");
++        let title = wide("RemotePilot Privacy Screen");
++
++        let wc = WNDCLASSEXW {
++            cbSize: size_of::<WNDCLASSEXW>() as UINT,
++            style: CS_HREDRAW | CS_VREDRAW,
++            lpfnWndProc: Some(curtain_wnd_proc),
++            cbClsExtra: 0,
++            cbWndExtra: 0,
++            hInstance: hinst,
++            hIcon: null_mut(),
++            hCursor: null_mut(),
++            hbrBackground: GetStockObject(BLACK_BRUSH as _) as HBRUSH,
++            lpszMenuName: null_mut(),
++            lpszClassName: class_name.as_ptr(),
++            hIconSm: null_mut(),
++        };
++        if RegisterClassExW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
++            let _ = tx.send(Err(format!(
++                "RegisterClassExW failed: {}",
++                Error::last_os_error()
++            )));
++            return;
++        }
++
++        let rects = match enum_monitors() {
++            Ok(r) => r,
++            Err(e) => {
++                let _ = tx.send(Err(e));
++                return;
++            }
++        };
++
++        let mut hwnds: Vec<HWND> = Vec::with_capacity(rects.len());
++        let ex_style = WS_EX_TOPMOST
++            | WS_EX_TOOLWINDOW
++            | WS_EX_NOACTIVATE
++            | WS_EX_TRANSPARENT
++            | WS_EX_LAYERED;
++
++        for r in &rects {
++            let w = (r.right - r.left).max(1);
++            let h = (r.bottom - r.top).max(1);
++            let hwnd = CreateWindowExW(
++                ex_style,
++                class_name.as_ptr(),
++                title.as_ptr(),
++                WS_POPUP,
++                r.left,
++                r.top,
++                w,
++                h,
++                null_mut(),
++                null_mut(),
++                hinst,
++                null_mut(),
++            );
++            if hwnd.is_null() {
++                for old in hwnds {
++                    DestroyWindow(old);
++                }
++                let _ = tx.send(Err(format!(
++                    "CreateWindowExW failed: {}",
++                    Error::last_os_error()
++                )));
++                return;
++            }
++            SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
++            // Critical guarantee: verify WDA_EXCLUDEFROMCAPTURE BEFORE showing the window so the
++            // remote viewer can NEVER receive a black screen.
++            let mut aff: DWORD = 0;
++            if SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) == FALSE
++                || GetWindowDisplayAffinity(hwnd, &mut aff) == FALSE
++                || aff != WDA_EXCLUDEFROMCAPTURE
++            {
++                let err = Error::last_os_error();
++                DestroyWindow(hwnd);
++                for old in hwnds {
++                    DestroyWindow(old);
++                }
++                let _ = tx.send(Err(format!(
++                    "SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE) failed (aff={aff:#x}): {err}"
++                )));
++                return;
++            }
++            hwnds.push(hwnd);
++        }
++
++        if let Ok(mut active) = ACTIVE_HWNDS.lock() {
++            *active = hwnds.iter().map(|&h| h as usize).collect();
++        }
++
++        for (&hwnd, r) in hwnds.iter().zip(rects.iter()) {
++            let w = (r.right - r.left).max(1);
++            let h = (r.bottom - r.top).max(1);
++            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
++            SetWindowPos(
++                hwnd,
++                HWND_TOPMOST,
++                r.left,
++                r.top,
++                w,
++                h,
++                SWP_NOACTIVATE | SWP_SHOWWINDOW,
++            );
++        }
++        if let Some(&first) = hwnds.first() {
++            SetTimer(first, TOPMOST_TIMER_ID, 500, None);
++        }
++
++        // Ensure thread message queue exists before notifying the caller.
++        let mut msg: MSG = std::mem::zeroed();
++        PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE);
++        let _ = tx.send(Ok(GetCurrentThreadId()));
++
++        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
++            if msg.message == WM_PRIVACY_STOP {
++                break;
++            }
++            TranslateMessage(&msg);
++            DispatchMessageW(&msg);
++        }
++
++        if let Some(&first) = hwnds.first() {
++            KillTimer(first, TOPMOST_TIMER_ID);
++        }
++        if let Ok(mut active) = ACTIVE_HWNDS.lock() {
++            active.clear();
++        }
++        for hwnd in hwnds {
++            ShowWindow(hwnd, SW_HIDE);
++            DestroyWindow(hwnd);
++        }
++    }
++}
 diff --git a/src/rendezvous_mediator.rs b/src/rendezvous_mediator.rs
 index 7e7ea5f..2a28996 100644
 --- a/src/rendezvous_mediator.rs
