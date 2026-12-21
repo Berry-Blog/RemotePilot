@@ -133,11 +133,12 @@ function ConnectBox({
 }: {
   peers: Peer[];
   favorites: FavoriteDevice[];
-  onConnect: (id: string, conn?: string) => void;
+  onConnect: (id: string, conn?: string, viewOnly?: boolean) => void;
   onQuickFav: (id: string) => void;
 }) {
   const { t } = useLang();
   const [v, setV] = useState("");
+  const [connMode, setConnMode] = useState<"control" | "files" | "view">("control");
   const [focus, setFocus] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
   const clean = v.replace(/\s+/g, "");
@@ -166,7 +167,12 @@ function ConnectBox({
     ref.current?.focus();
   }, []);
 
-  const go = (id = clean, conn?: string) => id && onConnect(id, conn);
+  const go = (id = clean, mode = connMode) => {
+    if (!id) return;
+    if (mode === "files") onConnect(id, "file-transfer", false);
+    else if (mode === "view") onConnect(id, "default", true);
+    else onConnect(id, "default", false);
+  };
   const faved = valid && isFavorite(favorites, clean);
 
   return (
@@ -224,24 +230,32 @@ function ConnectBox({
           </div>
         )}
 
-        <div className="mt-4 grid grid-cols-[1fr_auto] gap-2.5">
-          <Button type="submit" variant="primary" size="lg" className="rounded-xl font-medium" disabled={!valid}>
-            <Monitor size={17} />
-            {t("远程控制", "Remote Control")}
+        <div className="mt-3 flex flex-wrap items-center gap-4 text-caption text-muted">
+          {(
+            [
+              ["control", t("远程控制", "Remote Control")],
+              ["files", t("文件传输", "File Transfer")],
+              ["view", t("观看模式", "View Only")],
+            ] as const
+          ).map(([m, lbl]) => (
+            <label key={m} className="inline-flex cursor-pointer items-center gap-1.5 select-none hover:text-ink">
+              <input
+                type="radio"
+                name="connect-mode"
+                checked={connMode === m}
+                onChange={() => setConnMode(m)}
+                className="accent-[var(--accent)]"
+              />
+              <span className={connMode === m ? "font-medium text-ink" : ""}>{lbl}</span>
+            </label>
+          ))}
+        </div>
+
+        <div className="mt-3.5">
+          <Button type="submit" variant="primary" size="lg" className="w-full rounded-xl font-medium" disabled={!valid}>
+            {connMode === "files" ? <FolderSync size={17} /> : connMode === "view" ? <Eye size={17} /> : <Monitor size={17} />}
+            {connMode === "files" ? t("发起文件传输", "Open File Transfer") : connMode === "view" ? t("以观看模式连接", "Connect View-Only") : t("连接", "Connect")}
             <ArrowRight size={16} />
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="lg"
-            className="rounded-xl px-4 font-medium"
-            disabled={!valid}
-            onClick={() => go(clean, "file-transfer")}
-            title={t("文件传输", "Transfer files")}
-            aria-label={t("文件传输", "Transfer files")}
-          >
-            <FolderSync size={17} />
-            <span>{t("文件传输", "Files")}</span>
           </Button>
         </div>
       </form>

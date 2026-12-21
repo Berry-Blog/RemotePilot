@@ -731,11 +731,11 @@ const PAD = 64;
  */
 export function renderSize(f: { codedWidth: number; codedHeight: number; visibleRect?: { width: number; height: number } | null }, expected?: { w: number; h: number } | null) {
   const { codedWidth: cw, codedHeight: ch } = f;
-  if (expected && expected.w > 0 && expected.h > 0 && cw >= expected.w && ch >= expected.h && cw - expected.w < PAD && ch - expected.h < PAD) {
+  if (expected && expected.w > 0 && expected.h > 0 && cw >= expected.w && ch >= expected.h && cw - expected.w <= PAD && ch - expected.h <= PAD) {
     return { w: expected.w, h: expected.h };
   }
   const v = f.visibleRect;
-  if (!v || (v.width * 2 === cw && v.height * 2 === ch) || cw - v.width >= PAD || ch - v.height >= PAD) {
+  if (!v || (v.width * 2 === cw && v.height * 2 === ch) || cw - v.width > PAD || ch - v.height > PAD) {
     return { w: cw, h: ch };
   }
   return { w: v.width, h: v.height };

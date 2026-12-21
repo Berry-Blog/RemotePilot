@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CODEC, decoderConfig, detectCodecString, KEY_RETRY_MS, ExactRows, KeyRecovery, NATIVE_MS, STALL_FRAMES, STALL_MS, watchdog, WATCH0, watchNative, type Watch } from "./video";
+import { CODEC, decoderConfig, detectCodecString, KEY_RETRY_MS, ExactRows, KeyRecovery, NATIVE_MS, renderSize, STALL_FRAMES, STALL_MS, watchdog, WATCH0, watchNative, type Watch } from "./video";
 
 describe("decoderConfig", () => {
   it("decodes the software codecs with the host's BT.601 limited-range matrix", () => {
@@ -19,6 +19,11 @@ describe("decoderConfig", () => {
     expect(detectCodecString(CODEC.av1, new Uint8Array([0x0a, 0x02, 0x00, 0x00]))).toBe("av01.0.08M.08");
     expect(detectCodecString(CODEC.av1, new Uint8Array([0x0a, 0x02, 0x20, 0x00]))).toBe("av01.1.08M.08");
     expect(decoderConfig(CODEC.vp9, "vp09.01.10.08").codec).toBe("vp09.01.10.08");
+  });
+
+  it("crops 64px superblock padding (e.g. VP9 4:4:4 1984x1080 -> 1920x1080)", () => {
+    expect(renderSize({ codedWidth: 1984, codedHeight: 1080, visibleRect: { width: 1920, height: 1080 } }, { w: 1920, h: 1080 })).toEqual({ w: 1920, h: 1080 });
+    expect(renderSize({ codedWidth: 1984, codedHeight: 1080, visibleRect: { width: 1920, height: 1080 } }, null)).toEqual({ w: 1920, h: 1080 });
   });
 });
 
