@@ -2017,6 +2017,14 @@ function ActionsMenu({
         <div role="menu" className="animate-fade absolute right-0 top-9 z-40 max-h-[calc(100vh-5rem)] w-72 overflow-y-auto rounded-xl border border-white/12 bg-[#1a1d24] p-1.5 text-white shadow-float">
           {windows && (
             <>
+              {!service && (
+                <div className="mb-1.5 rounded-lg border border-warn/30 bg-warn/10 px-2.5 py-2 text-[11px] leading-relaxed text-warn">
+                  {t(
+                    "对方未运行系统服务：无法控制管理员弹窗/UAC 或锁屏界面。请升级安装最新版，或在对方「设置 → 无人值守」点击「安装服务」。",
+                    "Remote PC has no system service: admin popups, UAC, and Lock Screen cannot be controlled. Install the service in Settings on the remote PC.",
+                  )}
+                </div>
+              )}
               <div className="px-2.5 pb-1 pt-0.5 text-[11px] text-white/45">{t("隐私与输入保护", "Privacy & display")}</div>
               {toggleRow(<EyeOff size={14} />, t("隐私屏（防偷窥黑屏）", "Privacy screen"), t("对方物理显示器黑屏，断开自动恢复", "Blacks out remote monitor"), privacyOn, "text-warn", onPrivacy)}
               {toggleRow(<Lock size={14} />, t("锁定对方本地键鼠", "Lock remote input"), t("防止对方电脑前误触打断操作", "Blocks remote mouse & keyboard"), blockInputOn, "text-danger", onBlockInput)}
@@ -2058,8 +2066,10 @@ function ActionsMenu({
           )}
           {windows &&
             item(
-              t("发送 Ctrl+Alt+Del", "Send Ctrl+Alt+Del"),
-              service ? t("打开 Windows 安全选项界面", "Opens the Windows security screen") : t("需要远程电脑已安装系统服务", "Needs RemotePilot installed as a service"),
+              t("唤醒锁屏 / 发送 Ctrl+Alt+Del", "Wake Lock Screen / Ctrl+Alt+Del"),
+              service
+                ? t("在锁屏界面调出密码输入框，或打开 Windows 安全选项", "Shows the Windows lock-screen sign-in box or security screen")
+                : t("需要远程电脑已安装系统服务", "Needs RemotePilot installed as a service"),
               onCad,
               !service,
             )}

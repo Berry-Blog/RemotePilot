@@ -3557,10 +3557,26 @@ index acf86ab..52d5fce 100644
    set sh4 to "cp -rf " & prefs2_toml & " /var/root/Library/Preferences/com.carriez.RustDesk/;"
  
 diff --git a/src/platform/windows.rs b/src/platform/windows.rs
-index a09783d..77ac236 100644
+index a09783d..3d5b8d9 100644
 --- a/src/platform/windows.rs
 +++ b/src/platform/windows.rs
-@@ -2172,6 +2172,11 @@ pub fn prepare_custom_client_update() -> ResultType<bool> {
+@@ -1050,6 +1050,15 @@ pub fn try_change_desktop() -> bool {
+     return false;
+ }
+ 
++/// Explicitly wake a sleeping monitor and attach this thread to the active input desktop
++/// (including `WinSta0\Winlogon` on the Windows Lock Screen) before injecting wake input.
++pub fn wake_display() {
++    unsafe {
++        SetThreadExecutionState(ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
++    }
++    try_change_desktop();
++}
++
+ fn share_rdp() -> BOOL {
+     if get_reg("share_rdp") != "false" {
+         TRUE
+@@ -2172,6 +2181,11 @@ pub fn prepare_custom_client_update() -> ResultType<bool> {
  }
  
  pub fn get_license_from_exe_name() -> ResultType<CustomServer> {
@@ -3572,7 +3588,7 @@ index a09783d..77ac236 100644
      let mut exe = std::env::current_exe()?.to_str().unwrap_or("").to_owned();
      // if defined portable appname entry, replace original executable name with it.
      if let Ok(portable_exe) = std::env::var(PORTABLE_APPNAME_RUNTIME_ENV_KEY) {
-@@ -4201,7 +4206,7 @@ pub fn message_box(text: &str) {
+@@ -4201,7 +4215,7 @@ pub fn message_box(text: &str) {
          .encode_utf16()
          .chain(std::iter::once(0))
          .collect::<Vec<u16>>();
@@ -3581,7 +3597,7 @@ index a09783d..77ac236 100644
          .encode_utf16()
          .chain(std::iter::once(0))
          .collect::<Vec<u16>>();
-@@ -4893,6 +4898,17 @@ pub(super) fn get_pids_with_first_arg_by_wmic<S1: AsRef<str>, S2: AsRef<str>>(
+@@ -4893,6 +4907,17 @@ pub(super) fn get_pids_with_first_arg_by_wmic<S1: AsRef<str>, S2: AsRef<str>>(
  mod tests {
      use super::*;
  
@@ -4543,7 +4559,7 @@ index a88e33a..6cadca4 100644
 +    }
 +}
 diff --git a/src/server/connection.rs b/src/server/connection.rs
-index 4b2eec8..582f60b 100644
+index 4b2eec8..96fe544 100644
 --- a/src/server/connection.rs
 +++ b/src/server/connection.rs
 @@ -194,6 +194,10 @@ lazy_static::lazy_static! {
@@ -5157,7 +5173,15 @@ index 4b2eec8..582f60b 100644
      fn is_authed_remote_conn(&self) -> bool {
          if let Some(id) = self.authed_conn_id.as_ref() {
              return id.conn_type() == AuthConnType::Remote;
-@@ -6553,6 +6935,7 @@ pub enum AlarmAuditType {
+@@ -6534,6 +6916,7 @@ async fn start_ipc(
+ fn try_activate_screen() {
+     #[cfg(windows)]
+     std::thread::spawn(|| {
++        crate::platform::windows::wake_display();
+         mouse_move_relative(-6, -6);
+         std::thread::sleep(std::time::Duration::from_millis(30));
+         mouse_move_relative(6, 6);
+@@ -6553,6 +6936,7 @@ pub enum AlarmAuditType {
      TerminalOsLoginConcurrency = 8,
      SessionScopeViolation = 9,
      IdWhitelist = 10,
@@ -5165,7 +5189,7 @@ index 4b2eec8..582f60b 100644
  }
  
  pub enum FileAuditType {
-@@ -7233,6 +7616,13 @@ mod test {
+@@ -7233,6 +7617,13 @@ mod test {
      // test that admits connections holds this first; a poisoned lock is still a lock.
      static UNAUTHORIZED_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
  
@@ -5179,7 +5203,7 @@ index 4b2eec8..582f60b 100644
      fn unauthorized_count() -> usize {
          UNAUTHORIZED_CONNS.lock().unwrap().len()
      }
-@@ -7901,3 +8291,181 @@ mod test {
+@@ -7901,3 +8292,181 @@ mod test {
          assert!(!replaced_by(&conn(3, remote, key(7, "other")), 2, &mine));
      }
  }
