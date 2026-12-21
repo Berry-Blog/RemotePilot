@@ -837,6 +837,10 @@ function RemoteView({
       }
     };
     const move = (e: PointerEvent) => {
+      // Self-heal stuck mouse buttons if a popup/focus change swallowed a pointerup.
+      if (heldButtons.size > 0 && e.buttons === 0) {
+        releaseHeld(e);
+      }
       const now = performance.now();
       const dt = now - lastMoveAt;
       if (!moveTimer && dt >= 8) {
@@ -861,6 +865,11 @@ function RemoteView({
     };
     const down = (e: PointerEvent) => {
       flushNow();
+      // If a previous press on this button never saw its release, clear it first.
+      if (heldButtons.has(e.button)) {
+        heldButtons.delete(e.button);
+        send(mouseMask(MOUSE.UP, e.button), e);
+      }
       try {
         c.setPointerCapture(e.pointerId);
       } catch {}
@@ -869,6 +878,9 @@ function RemoteView({
       localKeys.current.clear();
       setLocal(false);
       invoke("session_keyboard", { key, pause: false }).catch(() => {});
+      // Always deliver the exact click position before button down.
+      lastMoveAt = performance.now();
+      send(MOUSE.MOVE, e);
       heldButtons.add(e.button);
       send(mouseMask(MOUSE.DOWN, e.button), e);
     };
@@ -887,6 +899,9 @@ function RemoteView({
     const onBlur = () => {
       flushNow();
       releaseHeld();
+    };
+    const onVis = () => {
+      if (document.hidden) onBlur();
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -932,11 +947,13 @@ function RemoteView({
     c.addEventListener("pointerdown", down);
     c.addEventListener("pointerup", up);
     c.addEventListener("pointercancel", cancel);
+    c.addEventListener("lostpointercapture", cancel);
     c.addEventListener("wheel", wheel, { passive: false });
     c.addEventListener("contextmenu", ctx);
     window.addEventListener("keydown", kd);
     window.addEventListener("keyup", ku);
     window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVis);
     return () => {
       if (moveTimer) clearTimeout(moveTimer);
       releaseHeld();
@@ -944,11 +961,13 @@ function RemoteView({
       c.removeEventListener("pointerdown", down);
       c.removeEventListener("pointerup", up);
       c.removeEventListener("pointercancel", cancel);
+      c.removeEventListener("lostpointercapture", cancel);
       c.removeEventListener("wheel", wheel);
       c.removeEventListener("contextmenu", ctx);
       window.removeEventListener("keydown", kd);
       window.removeEventListener("keyup", ku);
       window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVis);
       document.removeEventListener("focusin", fin);
       document.removeEventListener("focusout", fout);
     };
@@ -1326,11 +1345,16 @@ function RemoteView({
           mac={/mac/i.test(info?.platform ?? "")}
           onChange={setKeyboard}
           onForceQuit={() => act(invoke("session_mac_force_quit", { key }))}
-          onReleaseKeys={() =>
+          onReleaseKeys={() => {
+            if (!viewOnly) {
+              for (const btn of [0, 1, 2]) {
+                invoke("session_mouse", { key, mask: mouseMask(MOUSE.UP, btn), x: 0, y: 0, alt: false, ctrl: false, shift: false, command: false }).catch(() => {});
+              }
+            }
             invoke("session_release_keys", { key })
-              .then(() => toast.show(t("已释放远程所有卡住的修饰键（Ctrl/Shift/Alt/Win）", "Released all remote modifier keys")))
-              .catch(() => {})
-          }
+              .then(() => toast.show(t("已释放远程所有卡住的鼠标键与修饰键", "Released all remote mouse & modifier keys")))
+              .catch(() => {});
+          }}
         />
       )}
       <button
@@ -1456,6 +1480,14 @@ function RemoteView({
                 </span>
               )}
               {viewOnly && <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-white/75">{t("仅查看", "View only")}</span>}
+              {(info?.platform ?? "").toLowerCase().startsWith("windows") && !info?.sas_enabled && (
+                <span
+                  title={t("被控端未运行系统服务：弹出管理员窗口/UAC 或锁屏时无法点击。请升级安装最新版或在对方「设置 → 无人值守」安装服务。", "Remote PC is not running the Windows Service: admin popups and Lock Screen cannot be clicked.")}
+                  className="pointer-events-auto rounded bg-warn/20 px-1.5 py-0.5 text-[10px] font-medium text-warn"
+                >
+                  {t("未装服务", "No service")}
+                </span>
+              )}
               {local && (
                 <span role="status" data-testid="kbd-local" className="whitespace-nowrap rounded bg-accent px-1.5 py-0.5 text-[10px] text-on-accent">
                   {t("键盘已切至工具栏，Esc 返回", "Toolbar keys · Esc")}

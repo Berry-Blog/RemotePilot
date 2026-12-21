@@ -32,28 +32,10 @@ Var TetherRelaunch
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  nsExec::ExecToStack '${TETHER_SC} query ${PRODUCTNAME}'
-  Pop $0
-  Pop $1
-  ${If} $0 == "0"
-    ; Service already exists: keep its config/ID intact, refresh binPath and start it.
-    nsExec::Exec '${TETHER_SC} config ${PRODUCTNAME} binPath= "\"$INSTDIR\${MAINBINARYNAME}.exe\" --service" start= auto'
-    nsExec::Exec '${TETHER_SC} start ${PRODUCTNAME}'
-  ${Else}
-    ; Fresh install (or upgrade from a version without the service): import existing user config
-    ; if present so the Device ID and permanent password stay unchanged, then install & start the
-    ; LocalSystem service so Lock Screen wake/unlock, UAC prompts, and elevated windows work out of the box.
-    ${If} ${FileExists} "$APPDATA\${PRODUCTNAME}\config\${PRODUCTNAME}.toml"
-      nsExec::Exec '${TETHER_SC} create ${PRODUCTNAME} binPath= "\"$INSTDIR\${MAINBINARYNAME}.exe\" --import-config \"$APPDATA\${PRODUCTNAME}\config\${PRODUCTNAME}.toml\"" start= auto DisplayName= "${PRODUCTNAME} Service"'
-      nsExec::Exec '${TETHER_SC} start ${PRODUCTNAME}'
-      nsExec::Exec '${TETHER_SC} stop ${PRODUCTNAME}'
-      nsExec::Exec '${TETHER_SC} delete ${PRODUCTNAME}'
-    ${EndIf}
-    nsExec::Exec '${TETHER_SC} create ${PRODUCTNAME} binPath= "\"$INSTDIR\${MAINBINARYNAME}.exe\" --service" start= auto DisplayName= "${PRODUCTNAME} Service"'
-    nsExec::Exec '${TETHER_SC} description ${PRODUCTNAME} "RemotePilot unattended access and system-level remote control service"'
-    nsExec::Exec '${TETHER_SC} failure ${PRODUCTNAME} reset= 86400 actions= restart/3000/restart/5000/restart/10000'
-    nsExec::Exec '${TETHER_SC} start ${PRODUCTNAME}'
-  ${EndIf}
+  ; Install or update & start the LocalSystem service via native UTF-16 CreateServiceW/ChangeServiceConfigW
+  ; (`--service-control create-service`), avoiding sc.exe quoting/codepage failures on non-ASCII paths.
+  nsExec::Exec '"$INSTDIR\${MAINBINARYNAME}.exe" --service-control create-service "${PRODUCTNAME}" "$INSTDIR\${MAINBINARYNAME}.exe"'
+  nsExec::Exec '${TETHER_SC} failure ${PRODUCTNAME} reset= 86400 actions= restart/3000/restart/5000/restart/10000'
   ; Direct LAN connections (policy network.direct): Tether listens on TCP 21118 and answers the
   ; LAN lookup on UDP 21119, from the local subnet only. The app listens only while this rule
   ; exists (netpolicy.rs), so it never raises a firewall prompt. Replaces older versions' rules.

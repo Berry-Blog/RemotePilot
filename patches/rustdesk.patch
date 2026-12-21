@@ -218,6 +218,31 @@ index 625f45d..333ff22 100644
 +# Tether: our copy of the fork's SCTP (crates/webrtc-sctp, RACK loss detection, 40 ms RTO floor).
 +[patch."https://github.com/rustdesk-org/webrtc"]
 +webrtc-sctp = { path = "../../crates/webrtc-sctp" }
+diff --git a/flutter/windows/runner/service_control.h b/flutter/windows/runner/service_control.h
+index 787c36c..f99f63c 100644
+--- a/flutter/windows/runner/service_control.h
++++ b/flutter/windows/runner/service_control.h
+@@ -105,10 +105,17 @@ inline DWORD InstallService(const wchar_t* name, const wchar_t* executable,
+                      nullptr, nullptr, nullptr, nullptr),
+       CloseServiceHandle);
+   const bool created = service != nullptr;
+-  // --after-install can reuse a registration. Preserve its executable and
+-  // account, as the previous create-then-start script did.
++  // --after-install / NSIS upgrades can reuse an existing registration: update its executable path
++  // and auto-start mode in native UTF-16 Unicode so path changes and non-ASCII install dirs work.
+   if (!service && GetLastError() == ERROR_SERVICE_EXISTS) {
+-    service.reset(OpenServiceW(manager.get(), name, SERVICE_START));
++    service.reset(OpenServiceW(manager.get(), name,
++                               SERVICE_CHANGE_CONFIG | SERVICE_START));
++    if (service) {
++      ChangeServiceConfigW(service.get(), SERVICE_WIN32_OWN_PROCESS,
++                           SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
++                           binary_path.c_str(), nullptr, nullptr, nullptr,
++                           nullptr, nullptr, display_name.c_str());
++    }
+   }
+   if (!service) {
+     return GetLastError();
 diff --git a/libs/base/protos/message.proto b/libs/base/protos/message.proto
 index 5f920bc..8038a7d 100644
 --- a/libs/base/protos/message.proto
@@ -5386,7 +5411,7 @@ index 4b2eec8..96fe544 100644
 +    }
 +}
 diff --git a/src/server/input_service.rs b/src/server/input_service.rs
-index 5a392bb..88e3e5b 100644
+index 5a392bb..2d7d385 100644
 --- a/src/server/input_service.rs
 +++ b/src/server/input_service.rs
 @@ -702,6 +702,12 @@ lazy_static::lazy_static! {
@@ -5426,7 +5451,55 @@ index 5a392bb..88e3e5b 100644
      let mut en = ENIGO.lock().unwrap();
      #[cfg(target_os = "macos")]
      en.set_ignore_flags(enigo_ignore_flags());
-@@ -2488,6 +2501,10 @@ pub fn handle_key_(evt: &KeyEvent) {
+@@ -1374,24 +1387,31 @@ pub fn handle_mouse_simulation_(evt: &MouseEvent, conn: i32) {
+                 };
+             }
+         }
+-        MOUSE_TYPE_DOWN => match buttons {
+-            MOUSE_BUTTON_LEFT => {
+-                allow_err!(en.mouse_down(MouseButton::Left));
+-            }
+-            MOUSE_BUTTON_RIGHT => {
+-                allow_err!(en.mouse_down(MouseButton::Right));
+-            }
+-            MOUSE_BUTTON_WHEEL => {
+-                allow_err!(en.mouse_down(MouseButton::Middle));
+-            }
+-            MOUSE_BUTTON_BACK => {
+-                allow_err!(en.mouse_down(MouseButton::Back));
++        MOUSE_TYPE_DOWN => {
++            // Ensure the cursor is at the exact click coordinates before pressing (prevents
++            // missed clicks on newly appeared popups when MOVE was coalesced).
++            if evt.x != 0 || evt.y != 0 {
++                en.mouse_move_to(evt.x, evt.y);
+             }
+-            MOUSE_BUTTON_FORWARD => {
+-                allow_err!(en.mouse_down(MouseButton::Forward));
++            match buttons {
++                MOUSE_BUTTON_LEFT => {
++                    allow_err!(en.mouse_down(MouseButton::Left));
++                }
++                MOUSE_BUTTON_RIGHT => {
++                    allow_err!(en.mouse_down(MouseButton::Right));
++                }
++                MOUSE_BUTTON_WHEEL => {
++                    allow_err!(en.mouse_down(MouseButton::Middle));
++                }
++                MOUSE_BUTTON_BACK => {
++                    allow_err!(en.mouse_down(MouseButton::Back));
++                }
++                MOUSE_BUTTON_FORWARD => {
++                    allow_err!(en.mouse_down(MouseButton::Forward));
++                }
++                _ => {}
+             }
+-            _ => {}
+-        },
++        }
+         MOUSE_TYPE_UP => match buttons {
+             MOUSE_BUTTON_LEFT => {
+                 en.mouse_up(MouseButton::Left);
+@@ -2488,6 +2508,10 @@ pub fn handle_key_(evt: &KeyEvent) {
      if EXITING.load(Ordering::SeqCst) {
          return;
      }
