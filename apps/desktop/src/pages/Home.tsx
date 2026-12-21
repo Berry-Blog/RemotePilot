@@ -332,7 +332,7 @@ function DeviceCard({
               onClick={onEdit}
               title={t("编辑备注 / 分组 / 远程开机 MAC", "Edit alias, group & WOL")}
               aria-label={t("编辑设备信息", "Edit device")}
-              className="grid h-7 w-7 place-items-center rounded-md text-muted opacity-0 transition hover:bg-parchment hover:text-ink group-hover:opacity-100"
+              className="grid h-7 w-7 place-items-center rounded-md text-muted transition hover:bg-parchment hover:text-ink"
             >
               <Pencil size={13} />
             </button>
@@ -366,18 +366,18 @@ function DeviceCard({
           <FolderSync size={13} />
           {t("文件", "Files")}
         </button>
-        {mac && onWake && (
-          <button
-            type="button"
-            onClick={onWake}
-            title={t(`远程开机 WOL (${mac})`, `Wake on LAN (${mac})`)}
-            aria-label={t("远程开机", "Wake on LAN")}
-            className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-ok/10 text-ok hover:bg-ok hover:text-white"
-          >
-            <Power size={13} />
-          </button>
-        )}
-        {!mac && onViewOnly && (
+        <button
+          type="button"
+          onClick={mac && onWake ? onWake : onEdit}
+          title={mac ? t(`远程开机 WOL (${mac})`, `Wake on LAN (${mac})`) : t("配置 MAC 地址以启用一键远程开机 (WOL)", "Set MAC address for Wake on LAN")}
+          aria-label={t("远程开机", "Wake on LAN")}
+          className={`grid h-7 w-7 shrink-0 place-items-center rounded-md transition ${
+            mac ? "bg-ok/12 text-ok hover:bg-ok hover:text-white" : "text-muted hover:bg-parchment hover:text-ink"
+          }`}
+        >
+          <Power size={13} />
+        </button>
+        {onViewOnly && (
           <button
             type="button"
             onClick={onViewOnly}
@@ -709,11 +709,14 @@ export function Home() {
                   </div>
                 )}
 
-                <div className="mt-6 flex items-center justify-between">
-                  <h2 className="flex items-center gap-1.5 text-callout font-semibold text-ink">
-                    <Clock size={15} className="text-muted" />
-                    {t("最近连接", "Recent Connections")}
-                  </h2>
+                  <div className="mt-6 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <h2 className="flex items-center gap-1.5 text-callout font-semibold text-ink">
+                        <Clock size={15} className="text-muted" />
+                        {t("最近连接", "Recent Connections")}
+                      </h2>
+                      <span className="text-[11px] text-muted">{t("右键卡片可分组/置顶/远程开机", "Right-click card for WOL & options")}</span>
+                    </div>
                   {peers.length > 0 && (
                     <button type="button" onClick={() => setTab("history")} className="text-footnote text-accent hover:underline">
                       {t("查看全部", "View all")}

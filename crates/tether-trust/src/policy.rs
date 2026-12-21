@@ -133,7 +133,7 @@ pub const FEATURES: &[Feature] = &[
     b!("connect.incoming", "connections", "Allow incoming sessions", "Eingehende Sitzungen erlauben", "Y", None, BOTH),
     b!("connect.chat", "connections", "Chat in sessions", "Chat in Sitzungen", "Y", None, BOTH),
     t!("connect.reconnect-minutes", "connections", "Keep reconnecting after a connection loss (minutes)", "Nach Verbindungsverlust erneut verbinden (Minuten)", Kind::Number, "10", BOTH),
-    b!("settings.server", "connections", "Allow changing the relay server", "Relay-Server ändern erlauben", "N", None, TECH),
+    b!("settings.server", "connections", "Allow changing the relay server", "Relay-Server ändern erlauben", "Y", None, TECH),
     t!("servers.list", "connections", "Additional relay servers (host names or wss:// URLs, comma-separated)", "Weitere Relay-Server (Hostnamen oder wss://-URLs, kommagetrennt)", Kind::Text, "", BOTH),
     c!("network.direct", "connections", "Direct connections (same network) beside the relay", "Direktverbindungen (gleiches Netzwerk) neben dem Relay", "auto", &["auto", "off"], "off", None, BOTH),
     // Video.

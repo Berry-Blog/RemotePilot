@@ -1243,78 +1243,164 @@ function RemoteView({
   return (
     // "dark": the session surface uses the dark palette whatever the app's theme (DESIGN.md).
     <div className="dark relative flex h-full flex-col bg-black text-white">
-      {/* Always-visible slim window bar above the remote canvas (never hidden, never covers remote window controls) */}
+      {/* Always-visible slim window bar + ToDesk-style quick feature bar above the remote canvas (never hidden, never covers remote window controls) */}
       {!fullscreen && connected && !!frameSize.w && (
-        <div
-          className="relative z-20 flex h-8 shrink-0 select-none items-center border-b border-white/10 bg-[#14161a] pl-2.5 pr-1 text-white/85"
-          onMouseDown={(e) => {
-            if (e.button === 0 && inTauri && !(e.target as HTMLElement).closest("button")) {
-              e.preventDefault();
-              void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => {});
-            }
-          }}
-          onDoubleClick={(e) => {
-            if (inTauri && !(e.target as HTMLElement).closest("button")) {
-              toggleMaximize();
-            }
-          }}
-        >
-          <div className="pointer-events-none flex min-w-0 items-center gap-2">
-            <Logo size={16} />
-            <span className={`h-2 w-2 shrink-0 rounded-full ${latencyColor}`} />
-            <span className="max-w-[200px] truncate text-footnote font-medium text-white/90" title={name}>
-              {name}
-            </span>
-            {route && <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white/70">{route}</span>}
-            {vstats && vstats.fps > 0 && <span className="font-mono text-[11px] text-white/65">{vstats.fps} fps</span>}
-            {delay != null && <span className="font-mono text-[11px] text-white/55">{delay} ms</span>}
-            {secured && (
-              <span title={fingerprint ? `端到端加密 · 指纹 ${fingerprint}` : "端到端加密"} className="text-ok/90">
-                <ShieldCheck size={13} />
+        <div className="relative z-20 shrink-0 select-none bg-[#14161a] text-white/85">
+          {/* Row 1: Title, live status, New Tab, and Window Controls */}
+          <div
+            className="flex h-8 items-center border-b border-white/10 pl-2.5 pr-1"
+            onMouseDown={(e) => {
+              if (e.button === 0 && inTauri && !(e.target as HTMLElement).closest("button")) {
+                e.preventDefault();
+                void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging()).catch(() => {});
+              }
+            }}
+            onDoubleClick={(e) => {
+              if (inTauri && !(e.target as HTMLElement).closest("button")) {
+                toggleMaximize();
+              }
+            }}
+          >
+            <div className="pointer-events-none flex min-w-0 items-center gap-2">
+              <Logo size={16} />
+              <span className={`h-2 w-2 shrink-0 rounded-full ${latencyColor}`} />
+              <span className="max-w-[180px] truncate text-footnote font-medium text-white/90" title={name}>
+                {name}
               </span>
-            )}
-          </div>
-          {privacyOn && (
-            <button
-              type="button"
-              onClick={togglePrivacy}
-              className="no-drag ml-2 flex h-5 items-center gap-1 rounded-full bg-warn/25 px-2 text-[10px] font-medium text-warn hover:bg-warn/35"
-              title={t("点击关闭隐私黑屏", "Click to exit privacy screen")}
-            >
-              <EyeOff size={11} />
-              {t("隐私黑屏中", "Privacy")}
-            </button>
-          )}
-          {blockInputOn && (
-            <button
-              type="button"
-              onClick={toggleBlockInput}
-              className="no-drag ml-1.5 flex h-5 items-center gap-1 rounded-full bg-danger/25 px-2 text-[10px] font-medium text-danger hover:bg-danger/35"
-              title={t("点击解锁对方键鼠", "Click to unlock remote input")}
-            >
-              <Lock size={11} />
-              {t("已锁对方键鼠", "Input locked")}
-            </button>
-          )}
-          <div className="flex-1" />
-          <div className="no-drag flex items-center gap-0.5">
+              {route && <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white/70">{route}</span>}
+              {vstats && vstats.fps > 0 && <span className="font-mono text-[11px] text-white/70">{vstats.fps} fps</span>}
+              {delay != null && <span className="font-mono text-[11px] text-white/60">{delay} ms</span>}
+              {secured && (
+                <span title={fingerprint ? `端到端加密 · 指纹 ${fingerprint}` : "端到端加密"} className="text-ok/90">
+                  <ShieldCheck size={13} />
+                </span>
+              )}
+            </div>
             {onNewTab && (
               <button
                 type="button"
                 onClick={onNewTab}
-                title={t("在当前窗口新建远程标签页", "Open another PC in a new tab")}
-                className="mr-0.5 grid h-6 w-6 place-items-center rounded-md text-white/70 transition hover:bg-white/10 hover:text-white"
+                title={t("在当前窗口新建远程标签页（同时控制多台电脑）", "Open another PC in a new tab")}
+                className="no-drag ml-2 flex h-5 items-center gap-1 rounded-md bg-white/8 px-2 text-[11px] text-white/80 transition hover:bg-accent hover:text-white"
               >
-                <Plus size={13} />
+                <Plus size={12} />
+                <span>{t("新标签", "New tab")}</span>
               </button>
+            )}
+            <div className="flex-1" />
+            <div className="no-drag flex items-center gap-0.5">
+              <button
+                type="button"
+                aria-label={t("全屏显示", "Full screen")}
+                title={t("全屏显示", "Full screen")}
+                onClick={toggleFullscreen}
+                className="grid h-7 w-8 place-items-center rounded-md text-white/75 transition hover:bg-white/10 hover:text-white"
+              >
+                <Maximize size={13} />
+              </button>
+              <button
+                type="button"
+                aria-label={t("最小化", "Minimize")}
+                title={t("最小化", "Minimize")}
+                onClick={minimize}
+                className="grid h-7 w-8 place-items-center rounded-md text-white/75 transition hover:bg-white/10 hover:text-white"
+              >
+                <Minus size={14} />
+              </button>
+              <button
+                type="button"
+                aria-label={t("最大化 / 还原", "Maximize / Restore")}
+                title={t("最大化 / 还原", "Maximize / Restore")}
+                onClick={toggleMaximize}
+                className="grid h-7 w-8 place-items-center rounded-md text-white/75 transition hover:bg-white/10 hover:text-white"
+              >
+                <Square size={12} />
+              </button>
+              <button
+                type="button"
+                aria-label={t("关闭会话", "Close session")}
+                title={t("断开并关闭窗口", "Disconnect and close")}
+                onClick={() => (onCloseSelf ? onCloseSelf() : act(closeWindow()))}
+                className="grid h-7 w-9 place-items-center rounded-md text-white/80 transition hover:bg-danger hover:text-white"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+
+          {/* Row 2: Always-visible Quick Feature Bar (Privacy, Lock Input, VDD, Shortcuts, Quality, Resolution, Files, More Tools) */}
+          <div className="no-drag flex min-h-8 flex-wrap items-center gap-1 border-b border-white/10 bg-[#191c22] px-2 py-1 text-[11px]">
+            {(info?.platform ?? "").toLowerCase().startsWith("windows") && (
+              <>
+                <button
+                  type="button"
+                  onClick={togglePrivacy}
+                  title={t("开启/关闭对方显示器隐私黑屏（防偷窥）", "Toggle remote privacy black screen")}
+                  className={`flex h-6 shrink-0 items-center gap-1 rounded-md px-2 transition ${
+                    privacyOn ? "bg-warn/25 font-medium text-warn" : "text-white/75 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <EyeOff size={12} />
+                  <span>{privacyOn ? t("隐私黑屏中", "Privacy ON") : t("隐私屏", "Privacy")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleBlockInput}
+                  title={t("锁定/解锁对方本地鼠标和键盘", "Lock/unlock remote physical mouse & keyboard")}
+                  className={`flex h-6 shrink-0 items-center gap-1 rounded-md px-2 transition ${
+                    blockInputOn ? "bg-danger/25 font-medium text-danger" : "text-white/75 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <Lock size={12} />
+                  <span>{blockInputOn ? t("已锁键鼠", "Locked") : t("锁键鼠", "Lock input")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleVdd}
+                  title={t("开启/关闭虚拟显示器（无显示器或合盖笔记本可用）", "Toggle virtual display (VDD)")}
+                  className={`flex h-6 shrink-0 items-center gap-1 rounded-md px-2 transition ${
+                    vddOn ? "bg-accent/25 font-medium text-white" : "text-white/75 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <Monitor size={12} />
+                  <span>{vddOn ? t("虚拟屏已开", "VDD ON") : t("虚拟屏", "Virtual display")}</span>
+                </button>
+                <div className="mx-0.5 h-3.5 w-px shrink-0 bg-white/12" />
+                <button
+                  type="button"
+                  onClick={() => sendShortcut("task-manager", t("任务管理器", "Task Manager"))}
+                  title={t("一键打开对方任务管理器 (Ctrl+Shift+Esc)", "Open remote Task Manager")}
+                  className="flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-white/75 transition hover:bg-white/10 hover:text-white"
+                >
+                  <span>{t("任务管理器", "Task Mgr")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => sendShortcut("show-desktop", t("显示桌面", "Show Desktop"))}
+                  title={t("一键显示对方桌面 (Win+D)", "Show remote desktop (Win+D)")}
+                  className="flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-white/75 transition hover:bg-white/10 hover:text-white"
+                >
+                  <span>{t("显示桌面", "Desktop")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => sendShortcut("explorer", t("资源管理器", "Explorer"))}
+                  title={t("一键打开对方文件资源管理器 (Win+E)", "Open remote Explorer (Win+E)")}
+                  className="flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-white/75 transition hover:bg-white/10 hover:text-white"
+                >
+                  <span>{t("资源管理器", "Explorer")}</span>
+                </button>
+                <div className="mx-0.5 h-3.5 w-px shrink-0 bg-white/12" />
+              </>
             )}
             <button
               type="button"
               onClick={cycleQuality}
               title={t("点击快速切换画质（超清 / 均衡 / 流畅）", "Click to cycle image quality")}
-              className="mr-0.5 rounded-md px-1.5 py-0.5 text-[11px] text-white/75 transition hover:bg-white/10 hover:text-white"
+              className="flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-white/80 transition hover:bg-white/10 hover:text-white"
             >
-              {imageQuality === "best" ? t("超清", "Sharp") : imageQuality === "balanced" ? t("均衡", "Balanced") : t("流畅", "Fast")}
+              <Gauge size={12} />
+              <span>{imageQuality === "best" ? t("超清", "Sharp") : imageQuality === "balanced" ? t("均衡", "Balanced") : t("流畅", "Fast")}</span>
             </button>
             <ResolutionMenu
               current={{ width: frameSize.w || display.width, height: frameSize.h || display.height }}
@@ -1325,57 +1411,43 @@ function RemoteView({
             />
             <button
               type="button"
+              onClick={() => act(api.openSession(peer, "file-transfer", key))}
+              title={t("打开文件传输窗口（也可直接把本机文件拖到下方远程画面里上传！）", "Open File Transfer (or drag & drop files directly onto the screen)")}
+              className="flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-white/75 transition hover:bg-white/10 hover:text-white"
+            >
+              <FolderSync size={12} />
+              <span>{t("传文件(可拖放)", "Files (Drop)")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowStats((s) => !s)}
+              title={t("显示/隐藏实时性能监控浮窗", "Toggle performance HUD")}
+              className={`flex h-6 shrink-0 items-center gap-1 rounded-md px-2 transition ${
+                showStats ? "bg-white/15 text-white" : "text-white/75 hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              <Activity size={12} />
+              <span>{t("性能", "Stats")}</span>
+            </button>
+            <div className="flex-1" />
+            <button
+              type="button"
               onClick={() => {
                 if (toolbar) {
                   setPinned(false);
                   setToolbar(false);
                 } else {
+                  setPinned(true);
                   setToolbar(true);
                 }
               }}
-              title={toolbar ? t("收起工具栏", "Hide toolbar") : t("展开功能工具栏", "Show toolbar")}
-              className={`mr-1 flex h-6 items-center gap-1 rounded-md px-2 text-[11px] transition ${
-                toolbar ? "bg-accent/25 text-white" : "text-white/70 hover:bg-white/10 hover:text-white"
+              title={toolbar ? t("收起高级工具栏（4:4:4 / 帧率 / 编码 / 锐化 / 录屏 / 聊天）", "Hide advanced toolbar") : t("展开高级工具栏（4:4:4 / 帧率 / 编码 / 锐化 / 录屏 / 聊天）", "Show advanced toolbar")}
+              className={`flex h-6 shrink-0 items-center gap-1 rounded-md px-2 transition ${
+                toolbar ? "bg-accent/25 text-white" : "text-white/75 hover:bg-white/10 hover:text-white"
               }`}
             >
               <SlidersHorizontal size={12} />
-              <span>{t("工具栏", "Tools")}</span>
-            </button>
-            <button
-              type="button"
-              aria-label={t("全屏显示", "Full screen")}
-              title={t("全屏显示", "Full screen")}
-              onClick={toggleFullscreen}
-              className="grid h-7 w-8 place-items-center rounded-md text-white/75 transition hover:bg-white/10 hover:text-white"
-            >
-              <Maximize size={13} />
-            </button>
-            <button
-              type="button"
-              aria-label={t("最小化", "Minimize")}
-              title={t("最小化", "Minimize")}
-              onClick={minimize}
-              className="grid h-7 w-8 place-items-center rounded-md text-white/75 transition hover:bg-white/10 hover:text-white"
-            >
-              <Minus size={14} />
-            </button>
-            <button
-              type="button"
-              aria-label={t("最大化 / 还原", "Maximize / Restore")}
-              title={t("最大化 / 还原", "Maximize / Restore")}
-              onClick={toggleMaximize}
-              className="grid h-7 w-8 place-items-center rounded-md text-white/75 transition hover:bg-white/10 hover:text-white"
-            >
-              <Square size={12} />
-            </button>
-            <button
-              type="button"
-              aria-label={t("关闭会话", "Close session")}
-              title={t("断开并关闭窗口", "Disconnect and close")}
-              onClick={() => (onCloseSelf ? onCloseSelf() : act(closeWindow()))}
-              className="grid h-7 w-9 place-items-center rounded-md text-white/80 transition hover:bg-danger hover:text-white"
-            >
-              <X size={15} />
+              <span>{t("更多工具", "More")}</span>
             </button>
           </div>
         </div>
@@ -1491,7 +1563,7 @@ function RemoteView({
           }}
           onClick={() => reveal.current()}
           onFocus={() => reveal.current()}
-          className={`animate-fade absolute left-1/2 z-20 grid h-3.5 w-16 -translate-x-1/2 place-items-center rounded-b-lg border border-t-0 border-white/10 bg-black/45 text-white/60 backdrop-blur transition hover:h-5 hover:bg-black/70 hover:text-white ${fullscreen ? "top-0" : "top-8"}`}
+          className={`animate-fade absolute left-1/2 z-20 grid h-3.5 w-16 -translate-x-1/2 place-items-center rounded-b-lg border border-t-0 border-white/10 bg-black/45 text-white/60 backdrop-blur transition hover:h-5 hover:bg-black/70 hover:text-white ${fullscreen ? "top-0" : "top-16"}`}
         >
           <ChevronDown size={12} />
         </button>
@@ -1499,7 +1571,7 @@ function RemoteView({
 
       {/* floating toolbar */}
       <div
-        className={`pointer-events-none absolute inset-x-0 z-20 flex justify-center transition duration-200 ${fullscreen ? "top-0" : "top-8"} ${
+        className={`pointer-events-none absolute inset-x-0 z-20 flex justify-center transition duration-200 ${fullscreen ? "top-0" : "top-16"} ${
           (toolbar || chat.unread > 0) && connected && frameSize.w ? "translate-y-0 opacity-100" : "pointer-events-none invisible -translate-y-3 opacity-0"
         }`}
       >

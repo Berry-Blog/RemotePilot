@@ -751,11 +751,15 @@ mod tests {
         assert!(applied.contains(&"codec-preference".to_owned()));
         assert!(OVERWRITE_DISPLAY_SETTINGS.read().unwrap().contains_key("codec-preference"));
         assert!(!OVERWRITE_SETTINGS.read().unwrap().contains_key("codec-preference"));
-        // Unlocking removes what policy forced; settings.server stays off, so the server options
-        // stay blanked.
+        // Unlocking removes what policy forced; settings.server defaults to on so self-hosted
+        // users can switch relays unless a signed org policy explicitly locks it off.
         let mut applied2 = applied.clone();
         apply_core(&resolve(None, PROFILE, "dev", None), &mut applied2);
         assert!(applied2.is_empty());
+        assert!(OVERWRITE_SETTINGS.read().unwrap().get("key").is_none());
+        let mut deny = resolve(None, PROFILE, "dev", None);
+        deny.values.insert("settings.server".into(), "N".into());
+        apply_core(&deny, &mut applied2);
         assert_eq!(OVERWRITE_SETTINGS.read().unwrap().get("key").map(String::as_str), Some(""));
         let mut allow = resolve(None, PROFILE, "dev", None);
         allow.values.insert("settings.server".into(), "Y".into());
@@ -809,11 +813,11 @@ mod tests {
         assert!(check_option_write(&eff, "relay-server").unwrap_err().starts_with("locked:settings.server"));
         let defaults = resolve(None, PROFILE, "dev", None);
         assert!(check_option_write(&defaults, "enable-clipboard").is_ok());
-        // settings.server defaults to off.
-        assert!(check_option_write(&defaults, "key").is_err());
-        let mut allow = defaults.clone();
-        allow.values.insert("settings.server".into(), "Y".into());
-        assert!(check_option_write(&allow, "key").is_ok());
+        // settings.server defaults to on unless locked by an org policy.
+        assert!(check_option_write(&defaults, "key").is_ok());
+        let mut deny = defaults.clone();
+        deny.values.insert("settings.server".into(), "N".into());
+        assert!(check_option_write(&deny, "key").is_err());
     }
 
     #[test]

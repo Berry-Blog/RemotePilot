@@ -518,7 +518,7 @@ function NetworkSection() {
   const [newKey, setNewKey] = useState("");
   const [testing, setTesting] = useState<Record<string, boolean>>({});
   const eff = usePolicy();
-  const allowed = isOn(eff, "settings.server", false);
+  const allowed = isOn(eff, "settings.server", true);
   const d = draft ?? { server, relay, key };
 
   const persistPresets = (next: ServerPreset[]) => {
