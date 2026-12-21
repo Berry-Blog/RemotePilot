@@ -411,11 +411,6 @@ function RemoteView({
         })
         .catch(() => {});
     }
-    if (savedPrefs.current.i444 == null) {
-      invoke<string>("get_option", { key: "i444" })
-        .then((v) => setI444(v === "Y"))
-        .catch(() => {});
-    }
     if (!savedPrefs.current.codec) {
       invoke<string>("get_option", { key: "codec-preference" })
         .then((v) => {
@@ -549,11 +544,11 @@ function RemoteView({
           onLabel?.(lbl);
           if (activeRef.current) setWindowTitle(`${lbl} — RemotePilot`);
           invoke("session_apply_fluxrt", { key });
-          // Restore per-device remembered streaming preferences if present.
+          // Restore per-device remembered streaming preferences; default i444=false keeps fast GPU H.265 + lossless still text.
           const pref = savedPrefs.current;
           if (pref.quality) invoke("session_quality", { key, quality: pref.quality }).catch(() => {});
           if (pref.fps) invoke("session_fps", { key, fps: pref.fps }).catch(() => {});
-          if (pref.i444 != null) invoke("session_i444", { key, enable: pref.i444 }).catch(() => {});
+          invoke("session_i444", { key, enable: pref.i444 === true }).catch(() => {});
           if (pref.codec) invoke("session_codec", { key, codec: pref.codec }).catch(() => {});
           if (p.displays?.length) {
             const i = Math.min(p.current_display ?? 0, p.displays.length - 1);
@@ -1679,7 +1674,7 @@ function RemoteView({
               vstats
                 ? vstats.exactHeld > 0
                   ? `${vstats.exactHeld}/${vstats.exactTotal} ${t("块 (原图 RGB)", "strips (RGB)")}`
-                  : t("动态中（静止 0.35s 触发）", "waiting still")
+                  : t("动态中（静止 0.5s 触发）", "waiting still")
                 : "–"
             }
           />
@@ -2236,8 +2231,8 @@ function DisplayMenu({
           {/* 4:4:4 switch */}
           <div className="mb-2.5 flex items-center justify-between gap-2 border-t border-white/10 px-1 pt-2">
             <div>
-              <div className="text-caption text-white/90">{t("4:4:4 真彩清晰文字", "4:4:4 Crisp Text")}</div>
-              <div className="text-[11px] text-white/45">{t("静止已自动无损 RGB；开启后拖动也不偏色", "Lossless still RGB auto-on; 4:4:4 keeps motion sharp")}</div>
+              <div className="text-caption text-white/90">{t("4:4:4 全色度（软编）", "4:4:4 Full Chroma (CPU)")}</div>
+              <div className="text-[11px] text-white/45">{t("默认 GPU 硬编+静止无损已最流畅清晰；开此项会走软编，延迟略高", "Default GPU + lossless still is fastest; 4:4:4 uses CPU VP9")}</div>
             </div>
             <button
               type="button"

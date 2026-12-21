@@ -881,7 +881,7 @@ index d77c306..a12bfd0 100644
          (q_min, q_max)
      }
 diff --git a/libs/scrap/src/common/codec.rs b/libs/scrap/src/common/codec.rs
-index 606a4be..3282a04 100644
+index 606a4be..46c234b 100644
 --- a/libs/scrap/src/common/codec.rs
 +++ b/libs/scrap/src/common/codec.rs
 @@ -268,23 +268,43 @@ impl Encoder {
@@ -1011,16 +1011,16 @@ index 606a4be..3282a04 100644
 -        (3440, 1440, 4000),  // UWQHD, 4953k pixels
 -        (3840, 2160, 5000),  // 4K UHD, 8294k pixels
 -        (7680, 4320, 12000), // 8K UHD, 33177k pixels
-+        (1280, 720, 1800),   // 720p, crisp desktop text
-+        (1366, 768, 2000),   // HD
-+        (1440, 900, 2400),   // WXGA+
-+        (1600, 900, 2800),   // HD+
-+        (1920, 1080, 5000),  // 1080p, ~8 Mbps at Best for sharp motion text
-+        (2048, 1080, 5400),  // 2K DCI
-+        (2560, 1440, 7500),  // 2K QHD
-+        (3440, 1440, 9200),  // UWQHD
-+        (3840, 2160, 12000), // 4K UHD
-+        (7680, 4320, 22000), // 8K UHD
++        (1280, 720, 1400),   // 720p, crisp & low-latency
++        (1366, 768, 1600),   // HD
++        (1440, 900, 1900),   // WXGA+
++        (1600, 900, 2200),   // HD+
++        (1920, 1080, 3800),  // 1080p, ~6 Mbps at Best (low queue lag; static text refined lossless)
++        (2048, 1080, 4100),  // 2K DCI
++        (2560, 1440, 5600),  // 2K QHD
++        (3440, 1440, 7000),  // UWQHD
++        (3840, 2160, 9000),  // 4K UHD
++        (7680, 4320, 16000), // 8K UHD
      ];
      let pixels = width * height;
  
@@ -6460,7 +6460,7 @@ index 790f23b..e1b3490 100644
 +    }
 +}
 diff --git a/src/server/video_service.rs b/src/server/video_service.rs
-index a13aebb..b8277fa 100644
+index a13aebb..4a52b1f 100644
 --- a/src/server/video_service.rs
 +++ b/src/server/video_service.rs
 @@ -65,6 +65,7 @@ use std::{
@@ -6471,7 +6471,7 @@ index a13aebb..b8277fa 100644
  
  #[cfg(windows)]
  const DXGI_RECOVERY_LIMIT: usize = 3;
-@@ -726,6 +727,15 @@ fn run(vs: VideoService) -> ResultType<()> {
+@@ -726,6 +727,13 @@ fn run(vs: VideoService) -> ResultType<()> {
      let mut yuv = Vec::new();
      let mut mid_data = Vec::new();
      let mut repeat_encode_counter = 0;
@@ -6482,12 +6482,10 @@ index a13aebb..b8277fa 100644
 +    let mut exact_bgra: Vec<u8> = Vec::new();
 +    #[cfg(feature = "vram")]
 +    let mut last_tex_at: Option<Instant> = None;
-+    #[cfg(feature = "vram")]
-+    let mut last_tex_readback: Option<Instant> = None;
      let repeat_encode_max = 10;
      let mut encode_fail_counter = 0;
      let mut first_frame = true;
-@@ -815,8 +825,17 @@ fn run(vs: VideoService) -> ResultType<()> {
+@@ -815,8 +823,17 @@ fn run(vs: VideoService) -> ResultType<()> {
  
          let time = now - start;
          let ms = (time.as_secs() * 1000 + time.subsec_millis() as u64) as i64;
@@ -6505,7 +6503,7 @@ index a13aebb..b8277fa 100644
                  repeat_encode_counter = 0;
                  if frame.valid() {
                      let screenshot_key = (vs.source, display_idx);
-@@ -866,8 +885,42 @@ fn run(vs: VideoService) -> ResultType<()> {
+@@ -866,8 +883,35 @@ fn run(vs: VideoService) -> ResultType<()> {
                          }
                      }
  
@@ -6520,22 +6518,15 @@ index a13aebb..b8277fa 100644
 +                    drop(frame);
 +                    #[cfg(feature = "vram")]
 +                    if is_tex_frame {
++                        // NEVER call synchronous GPU Map/readback while the screen is actively updating:
++                        // doing so stalls the D3D11 pipeline and adds lag to typing/dragging. Simply drop
++                        // held overlays in O(1) so GPU H.265 stays 100% zero-copy during motion, and
++                        // perform ONE non-stalling readback only after the screen has settled for STILL.
 +                        last_tex_at = Some(now);
 +                        if !exact_wanted {
 +                            exact.keep_bgra(None, now);
 +                        } else if exact.has_held() {
-+                            let due = last_tex_readback
-+                                .map_or(true, |t| now.duration_since(t) >= Duration::from_millis(150));
-+                            if due {
-+                                if let Some((w, h, stride)) = c.readback_texture(&mut exact_bgra) {
-+                                    exact.keep_bgra(Some((&exact_bgra, w, h, stride)), now);
-+                                    last_tex_readback = Some(now);
-+                                } else {
-+                                    exact.drop_held();
-+                                }
-+                            } else {
-+                                exact.drop_held();
-+                            }
++                            exact.drop_held();
 +                        }
 +                    }
 +                    // Tether: before the frame goes out, which strips of it the viewers still hold.
@@ -6549,7 +6540,7 @@ index a13aebb..b8277fa 100644
                      let result = handle_one_frame(
                          display_idx,
                          &sp,
-@@ -900,6 +953,17 @@ fn run(vs: VideoService) -> ResultType<()> {
+@@ -900,6 +944,20 @@ fn run(vs: VideoService) -> ResultType<()> {
  
          match res {
              Err(ref e) if e.kind() == WouldBlock => {
@@ -6557,17 +6548,20 @@ index a13aebb..b8277fa 100644
 +                // before one may go out, which strips the viewers hold (strips may have been sent).
 +                let mut frame_sent = false;
 +                #[cfg(feature = "vram")]
-+                if encoder.input_texture() && Encoder::any_exact_stills() && c.has_dirty_texture() {
++                if encoder.input_texture()
++                    && Encoder::any_exact_stills()
++                    && c.has_dirty_texture()
++                    && last_tex_at.is_some_and(|t| now.duration_since(t) >= exact_still::STILL)
++                {
 +                    if let Some((w, h, stride)) = c.readback_texture(&mut exact_bgra) {
 +                        exact.keep_bgra(Some((&exact_bgra, w, h, stride)), last_tex_at.unwrap_or(now));
-+                        last_tex_readback = Some(now);
 +                    }
 +                }
 +                exact_before_frame(&mut exact, &mut exact_ids, &sp, display_idx);
                  #[cfg(windows)]
                  if dxgi_recovery_started
                      .map(|started| started.elapsed() >= DXGI_RECOVERY_FRAME_GRACE)
-@@ -949,19 +1013,43 @@ fn run(vs: VideoService) -> ResultType<()> {
+@@ -949,19 +1007,43 @@ fn run(vs: VideoService) -> ResultType<()> {
                          )?
                          .send_conn_ids;
                          static_refresh.on_encoded(!send_conn_ids.is_empty());
@@ -6620,7 +6614,7 @@ index a13aebb..b8277fa 100644
              }
              Err(err) => {
                  #[cfg(windows)]
-@@ -1007,8 +1095,11 @@ fn run(vs: VideoService) -> ResultType<()> {
+@@ -1007,8 +1089,11 @@ fn run(vs: VideoService) -> ResultType<()> {
          }
  
          let mut fetched_conn_ids = HashSet::new();
@@ -6632,7 +6626,7 @@ index a13aebb..b8277fa 100644
          while wait_begin.elapsed().as_millis() < timeout_millis as _ {
              if vs.source.is_monitor() {
                  check_privacy_mode_changed(&sp, display_idx, &c)?;
-@@ -1018,8 +1109,28 @@ fn run(vs: VideoService) -> ResultType<()> {
+@@ -1018,8 +1103,28 @@ fn run(vs: VideoService) -> ResultType<()> {
              if fetched_conn_ids.len() >= frame_controller.send_conn_ids.len() {
                  break;
              }
@@ -6661,7 +6655,7 @@ index a13aebb..b8277fa 100644
  
          let elapsed = now.elapsed();
          // may need to enable frame(timeout)
-@@ -1274,6 +1385,48 @@ fn refresh_allowed(unfed: bool, warmed_up: bool, latency_free: bool) -> bool {
+@@ -1274,6 +1379,48 @@ fn refresh_allowed(unfed: bool, warmed_up: bool, latency_free: bool) -> bool {
  }
  
  #[inline]
@@ -6710,7 +6704,7 @@ index a13aebb..b8277fa 100644
  fn handle_one_frame(
      display: usize,
      sp: &GenericService,
-@@ -1300,10 +1453,15 @@ fn handle_one_frame(
+@@ -1300,10 +1447,15 @@ fn handle_one_frame(
      let mut vpx_no_output = false;
      let first = *first_frame;
      *first_frame = false;
@@ -6726,7 +6720,7 @@ index a13aebb..b8277fa 100644
              vf.display = display as _;
              let mut msg = Message::new();
              msg.set_video_frame(vf);
-@@ -1315,6 +1473,8 @@ fn handle_one_frame(
+@@ -1315,6 +1467,8 @@ fn handle_one_frame(
              send_conn_ids = sp.send_video_frame(msg);
          }
          Err(e) => {
@@ -6735,7 +6729,7 @@ index a13aebb..b8277fa 100644
              vpx_no_output = e.is::<scrap::VpxNoOutput>();
              *encode_fail_counter += 1;
              // Encoding errors are not frequent except on Android
-@@ -1590,3 +1750,132 @@ mod tests {
+@@ -1590,3 +1744,132 @@ mod tests {
          assert!(refresh_allowed(true, false, false));
      }
  }
@@ -6870,7 +6864,7 @@ index a13aebb..b8277fa 100644
 +}
 diff --git a/src/server/video_service/exact_still.rs b/src/server/video_service/exact_still.rs
 new file mode 100644
-index 0000000..3066f6f
+index 0000000..016d0d0
 --- /dev/null
 +++ b/src/server/video_service/exact_still.rs
 @@ -0,0 +1,434 @@
@@ -6903,16 +6897,16 @@ index 0000000..3066f6f
 +/// Rows per strip: small, so that a strip of a photo (which hardly compresses) is a few tens of
 +/// kB and the first frame of new motion never waits long behind one.
 +pub const ROWS: usize = 8;
-+/// A strip is sent once it has not changed for this long (350 ms gives crisp lossless text right
-+/// after scrolling/moving stops while avoiding wasted work during active motion).
-+pub(super) const STILL: Duration = Duration::from_millis(350);
-+/// Bytes of strips per loop pass, about: while the whole picture stands, and while something
-+/// else on it still changes (then a changed part's next frame waits behind less).
-+pub(super) const PASS_BYTES: usize = 128 * 1024;
-+pub(super) const PASS_BYTES_BUSY: usize = 32 * 1024;
++/// A strip is sent once it has not changed for this long (500 ms avoids triggering during typing
++/// or mouse bursts while sharpening static reading screens almost immediately).
++pub(super) const STILL: Duration = Duration::from_millis(500);
++/// Bytes of strips per loop pass, about: paced smoothly so exact-still traffic never builds a
++/// send-queue backlog ahead of the next interactive keystroke or mouse drag.
++pub(super) const PASS_BYTES: usize = 48 * 1024;
++pub(super) const PASS_BYTES_BUSY: usize = 16 * 1024;
 +/// Bytes per second the strips may use at least; normally the video bitrate of the moment, so a
 +/// link the QoS controller has throttled gets its exact picture slowly instead of being flooded.
-+pub(super) const MIN_RATE: f64 = 64_000.0;
++pub(super) const MIN_RATE: f64 = 32_000.0;
 +
 +#[derive(Default)]
 +pub(super) struct ExactStill {
