@@ -881,11 +881,54 @@ index d77c306..a12bfd0 100644
          (q_min, q_max)
      }
 diff --git a/libs/scrap/src/common/codec.rs b/libs/scrap/src/common/codec.rs
-index 606a4be..15d7688 100644
+index 606a4be..3282a04 100644
 --- a/libs/scrap/src/common/codec.rs
 +++ b/libs/scrap/src/common/codec.rs
-@@ -284,7 +284,10 @@ impl Encoder {
-         if auto_codec == CodecFormat::VP9 || auto_codec == CodecFormat::AV1 {
+@@ -268,23 +268,43 @@ impl Encoder {
+             .unwrap_or((PreferCodec::Auto.into(), 0));
+         let preference = most_frequent.enum_value_or(PreferCodec::Auto);
+ 
+-        // auto: h265 > h264 > av1/vp9/vp8
++        let prefer_i444 = !decodings.is_empty()
++            && decodings
++                .iter()
++                .all(|(_, s)| s.prefer_chroma == Chroma::I444.into());
++        let vp9_i444_useable =
++            prefer_i444 && decodings.iter().all(|(_, s)| s.ability_vp9 > 0 && s.i444.vp9);
++        let av1_i444_useable =
++            prefer_i444 && av1_useable && decodings.iter().all(|(_, s)| s.i444.av1);
++
++        // auto: when viewer explicitly requests 4:4:4 chroma, select a codec that supports 4:4:4
++        // (VP9/AV1) instead of staying stuck on 4:2:0 H265/H264. Otherwise h265 > h264 > av1/vp9/vp8.
+         let av1_test = Config::get_option(base::config::keys::OPTION_AV1_TEST) != "N";
+-        let mut auto_codec = if av1_useable && av1_test {
++        let mut auto_codec = if vp9_i444_useable {
++            CodecFormat::VP9
++        } else if av1_i444_useable {
+             CodecFormat::AV1
+         } else {
+-            CodecFormat::VP9
++            let mut c = if av1_useable && av1_test {
++                CodecFormat::AV1
++            } else {
++                CodecFormat::VP9
++            };
++            if h264_useable {
++                c = CodecFormat::H264;
++            }
++            if h265_useable {
++                c = CodecFormat::H265;
++            }
++            c
+         };
+-        if h264_useable {
+-            auto_codec = CodecFormat::H264;
+-        }
+-        if h265_useable {
+-            auto_codec = CodecFormat::H265;
+-        }
+-        if auto_codec == CodecFormat::VP9 || auto_codec == CodecFormat::AV1 {
++        if !prefer_i444 && (auto_codec == CodecFormat::VP9 || auto_codec == CodecFormat::AV1) {
              let mut system = System::new();
              system.refresh_memory();
 -            if vp8_useable && system.total_memory() <= 4 * 1024 * 1024 * 1024 {
@@ -896,7 +939,7 @@ index 606a4be..15d7688 100644
                  // 4 Gb
                  auto_codec = CodecFormat::VP8
              }
-@@ -400,6 +403,16 @@ impl Encoder {
+@@ -400,6 +420,16 @@ impl Encoder {
          }
      }
  
@@ -913,7 +956,7 @@ index 606a4be..15d7688 100644
      pub fn use_i444(config: &EncoderCfg) -> bool {
          let decodings = PEER_DECODINGS.lock().unwrap().clone();
          let prefer_i444 = decodings
-@@ -442,6 +455,8 @@ impl Decoder {
+@@ -442,6 +472,8 @@ impl Decoder {
              .into(),
              prefer: prefer.into(),
              prefer_chroma: prefer_chroma.into(),
@@ -922,7 +965,7 @@ index 606a4be..15d7688 100644
              ..Default::default()
          };
          #[cfg(feature = "hwcodec")]
-@@ -485,6 +500,13 @@ impl Decoder {
+@@ -485,6 +517,13 @@ impl Decoder {
                      0
                  };
          }
@@ -936,7 +979,7 @@ index 606a4be..15d7688 100644
          for unsupported in mark_unsupported {
              match unsupported {
                  CodecFormat::VP8 => decoding.ability_vp8 = 0,
-@@ -822,9 +844,15 @@ impl Decoder {
+@@ -822,9 +861,15 @@ impl Decoder {
              return (PreferCodec::Auto, Chroma::I420);
          }
          let options = PeerConfig::load(id).options;
@@ -954,26 +997,34 @@ index 606a4be..15d7688 100644
          let codec = if codec == "vp8" {
              PreferCodec::VP8
          } else if codec == "vp9" {
-@@ -935,12 +963,12 @@ pub fn base_bitrate(width: u32, height: u32) -> u32 {
-         (1366, 768, 1100),   // HD, 1049k pixels
-         (1440, 900, 1300),   // WXGA+, 1296k pixels
-         (1600, 900, 1500),   // HD+, 1440k pixels
+@@ -931,16 +976,16 @@ pub fn base_bitrate(width: u32, height: u32) -> u32 {
+         (640, 480, 400),     // VGA, 307k pixels
+         (800, 600, 500),     // SVGA, 480k pixels
+         (1024, 768, 800),    // XGA, 786k pixels
+-        (1280, 720, 1000),   // 720p, 921k pixels
+-        (1366, 768, 1100),   // HD, 1049k pixels
+-        (1440, 900, 1300),   // WXGA+, 1296k pixels
+-        (1600, 900, 1500),   // HD+, 1440k pixels
 -        (1920, 1080, 2073),  // 1080p, 2073k pixels
 -        (2048, 1080, 2200),  // 2K DCI, 2211k pixels
 -        (2560, 1440, 3000),  // 2K QHD, 3686k pixels
 -        (3440, 1440, 4000),  // UWQHD, 4953k pixels
 -        (3840, 2160, 5000),  // 4K UHD, 8294k pixels
 -        (7680, 4320, 12000), // 8K UHD, 33177k pixels
-+        (1920, 1080, 3600),  // 1080p, crisp desktop text
-+        (2048, 1080, 3800),  // 2K DCI
-+        (2560, 1440, 5400),  // 2K QHD
-+        (3440, 1440, 6800),  // UWQHD
-+        (3840, 2160, 9000),  // 4K UHD
-+        (7680, 4320, 16000), // 8K UHD
++        (1280, 720, 1800),   // 720p, crisp desktop text
++        (1366, 768, 2000),   // HD
++        (1440, 900, 2400),   // WXGA+
++        (1600, 900, 2800),   // HD+
++        (1920, 1080, 5000),  // 1080p, ~8 Mbps at Best for sharp motion text
++        (2048, 1080, 5400),  // 2K DCI
++        (2560, 1440, 7500),  // 2K QHD
++        (3440, 1440, 9200),  // UWQHD
++        (3840, 2160, 12000), // 4K UHD
++        (7680, 4320, 22000), // 8K UHD
      ];
      let pixels = width * height;
  
-@@ -1017,6 +1045,12 @@ pub fn codec_thread_num(limit: usize) -> usize {
+@@ -1017,6 +1062,12 @@ pub fn codec_thread_num(limit: usize) -> usize {
      // libaom: MAX_NUM_THREADS = 64
      // libvpx: MAX_NUM_THREADS = 64
      // ffmpeg: MAX_AUTO_THREADS = 16
@@ -986,7 +1037,7 @@ index 606a4be..15d7688 100644
      res = std::cmp::min(res, limit);
      // avoid frequent log
      let log = match THREAD_LOG_TIME.lock().unwrap().clone() {
-@@ -1143,8 +1177,11 @@ pub fn test_av1() {
+@@ -1143,8 +1194,11 @@ pub fn test_av1() {
                  non_key_frame_time,
                  pts.elapsed()
              );
@@ -1000,7 +1051,7 @@ index 606a4be..15d7688 100644
          };
          std::thread::spawn(move || {
              let v = f();
-@@ -1155,3 +1192,28 @@ pub fn test_av1() {
+@@ -1155,3 +1209,50 @@ pub fn test_av1() {
          });
      });
  }
@@ -1028,9 +1079,57 @@ index 606a4be..15d7688 100644
 +        assert!(keep_av1_on_low_memory(CodecFormat::AV1));
 +        assert!(!keep_av1_on_low_memory(CodecFormat::VP9));
 +    }
++
++    #[test]
++    fn prefer_i444_auto_selects_vp9() {
++        let dec = SupportedDecoding {
++            ability_vp9: 1,
++            ability_av1: 1,
++            ability_h264: 1,
++            ability_h265: 1,
++            i444: Some(CodecAbility {
++                vp9: true,
++                av1: true,
++                ..Default::default()
++            })
++            .into(),
++            prefer: PreferCodec::Auto.into(),
++            prefer_chroma: Chroma::I444.into(),
++            ..Default::default()
++        };
++        Encoder::update(EncodingUpdate::Update(999_001, dec));
++        assert_eq!(Encoder::negotiated_codec(), CodecFormat::VP9);
++        Encoder::update(EncodingUpdate::Remove(999_001));
++    }
 +}
+diff --git a/libs/scrap/src/common/dxgi.rs b/libs/scrap/src/common/dxgi.rs
+index 3cf816e..426b0fb 100644
+--- a/libs/scrap/src/common/dxgi.rs
++++ b/libs/scrap/src/common/dxgi.rs
+@@ -66,6 +66,21 @@ impl TraitCapturer for Capturer {
+     fn set_output_texture(&mut self, texture: bool) {
+         self.inner.set_output_texture(texture);
+     }
++
++    #[cfg(feature = "vram")]
++    fn set_exact_capture(&mut self, enable: bool) {
++        self.inner.set_exact_capture(enable);
++    }
++
++    #[cfg(feature = "vram")]
++    fn has_dirty_texture(&self) -> bool {
++        self.inner.has_dirty_texture()
++    }
++
++    #[cfg(feature = "vram")]
++    fn readback_texture(&mut self, out: &mut Vec<u8>) -> Option<(usize, usize, usize)> {
++        self.inner.readback_texture(out)
++    }
+ }
+ 
+ pub struct PixelBuffer<'a> {
 diff --git a/libs/scrap/src/common/mod.rs b/libs/scrap/src/common/mod.rs
-index 1670020..e4c4e99 100644
+index 1670020..771540c 100644
 --- a/libs/scrap/src/common/mod.rs
 +++ b/libs/scrap/src/common/mod.rs
 @@ -52,6 +52,12 @@ pub const STRIDE_ALIGN: usize = 64; // commonly used in libvpx vpx_img_alloc cal
@@ -1046,7 +1145,36 @@ index 1670020..e4c4e99 100644
  #[cfg(not(any(target_os = "ios")))]
  pub mod camera;
  pub mod record;
-@@ -550,3 +556,28 @@ pub fn screen_size() -> (u16, u16, u16) {
+@@ -144,6 +150,19 @@ pub trait TraitCapturer {
+ 
+     #[cfg(feature = "vram")]
+     fn set_output_texture(&mut self, texture: bool);
++
++    #[cfg(feature = "vram")]
++    fn set_exact_capture(&mut self, _enable: bool) {}
++
++    #[cfg(feature = "vram")]
++    fn has_dirty_texture(&self) -> bool {
++        false
++    }
++
++    #[cfg(feature = "vram")]
++    fn readback_texture(&mut self, _out: &mut Vec<u8>) -> Option<(usize, usize, usize)> {
++        None
++    }
+ }
+ 
+ #[derive(Debug, Clone, Copy)]
+@@ -191,7 +210,7 @@ impl Frame<'_> {
+     }
+ 
+     pub fn to<'a>(
+-        &'a self,
++        &self,
+         yuvfmt: EncodeYuvFormat,
+         yuv: &'a mut Vec<u8>,
+         mid_data: &mut Vec<u8>,
+@@ -550,3 +569,28 @@ pub fn screen_size() -> (u16, u16, u16) {
  pub fn is_start() -> Option<bool> {
      android::is_start()
  }
@@ -1088,7 +1216,7 @@ index d7413cd..2a8c36b 100644
          (q_min, q_max)
      }
 diff --git a/libs/scrap/src/dxgi/mod.rs b/libs/scrap/src/dxgi/mod.rs
-index 20c994e..5efcf13 100644
+index 20c994e..0b39565 100644
 --- a/libs/scrap/src/dxgi/mod.rs
 +++ b/libs/scrap/src/dxgi/mod.rs
 @@ -3,6 +3,7 @@ pub mod gdi;
@@ -1107,7 +1235,19 @@ index 20c994e..5efcf13 100644
      surface: ComPtr<IDXGISurface>,
      texture: ComPtr<ID3D11Texture2D>,
      width: usize,
-@@ -167,13 +169,35 @@ impl Capturer {
+@@ -65,6 +67,11 @@ pub struct Capturer {
+     gdi_buffer: Vec<u8>,
+     saved_raw_data: Vec<u8>, // for faster compare and copy
+     output_texture: bool,
++    exact_capture: bool,
++    exact_gpu_copy: ComPtr<ID3D11Texture2D>,
++    exact_staging: ComPtr<ID3D11Texture2D>,
++    exact_tex_dims: (usize, usize),
++    exact_gpu_dirty: bool,
+     adapter_desc1: DXGI_ADAPTER_DESC1,
+     rotate: Rotate,
+     frame_state: FrameState,
+@@ -167,13 +174,35 @@ impl Capturer {
              }
          }
          let rotate = Self::create_rotations(device.0, context.0, &display);
@@ -1145,7 +1285,167 @@ index 20c994e..5efcf13 100644
              surface: ComPtr(ptr::null_mut()),
              texture: ComPtr(ptr::null_mut()),
              width: display.width() as usize,
-@@ -543,6 +567,17 @@ impl Capturer {
+@@ -184,6 +213,11 @@ impl Capturer {
+             gdi_buffer: Vec::new(),
+             saved_raw_data: Vec::new(),
+             output_texture: false,
++            exact_capture: false,
++            exact_gpu_copy: ComPtr(ptr::null_mut()),
++            exact_staging: ComPtr(ptr::null_mut()),
++            exact_tex_dims: (0, 0),
++            exact_gpu_dirty: false,
+             adapter_desc1,
+             rotate,
+             frame_state: FrameState::Idle,
+@@ -435,6 +469,147 @@ impl Capturer {
+     #[cfg(feature = "vram")]
+     pub fn set_output_texture(&mut self, texture: bool) {
+         self.output_texture = texture;
++        if !texture {
++            self.exact_gpu_dirty = false;
++        }
++    }
++
++    #[cfg(feature = "vram")]
++    pub fn set_exact_capture(&mut self, enable: bool) {
++        self.exact_capture = enable;
++        if !enable {
++            self.exact_gpu_dirty = false;
++        }
++    }
++
++    #[cfg(feature = "vram")]
++    pub fn has_dirty_texture(&self) -> bool {
++        self.exact_gpu_dirty && !self.exact_gpu_copy.is_null()
++    }
++
++    /// Snapshot the last GPU-captured BGRA frame into a GPU-local copy before DXGI ReleaseFrame
++    /// invalidates the duplication texture. ~0.02 ms VRAM-to-VRAM blit, zero PCIe/CPU stall.
++    #[cfg(feature = "vram")]
++    unsafe fn copy_exact_gpu(&mut self, src: *mut ID3D11Texture2D) {
++        if src.is_null() || self.device.is_null() || self.context.is_null() {
++            return;
++        }
++        let mut desc: D3D11_TEXTURE2D_DESC = mem::zeroed();
++        (*src).GetDesc(&mut desc);
++        if desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM
++            || desc.Width as usize != self.width
++            || desc.Height as usize != self.height
++        {
++            return;
++        }
++        if self.exact_gpu_copy.is_null() || self.exact_tex_dims != (self.width, self.height) {
++            let gpu_desc = D3D11_TEXTURE2D_DESC {
++                Width: desc.Width,
++                Height: desc.Height,
++                MipLevels: 1,
++                ArraySize: 1,
++                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
++                SampleDesc: DXGI_SAMPLE_DESC {
++                    Count: 1,
++                    Quality: 0,
++                },
++                Usage: D3D11_USAGE_DEFAULT,
++                BindFlags: 0,
++                CPUAccessFlags: 0,
++                MiscFlags: 0,
++            };
++            let mut copy_tex: *mut ID3D11Texture2D = ptr::null_mut();
++            if (*self.device.0).CreateTexture2D(&gpu_desc, ptr::null(), &mut copy_tex) != S_OK
++                || copy_tex.is_null()
++            {
++                return;
++            }
++            self.exact_gpu_copy = ComPtr(copy_tex);
++            self.exact_staging = ComPtr(ptr::null_mut());
++            self.exact_tex_dims = (self.width, self.height);
++        }
++        (*self.context.0).CopyResource(self.exact_gpu_copy.0 as *mut _, src as *mut _);
++        self.exact_gpu_dirty = true;
++    }
++
++    /// Read back the last GPU-captured BGRA frame to CPU memory for lossless `exact_still` text
++    /// refinement. Only runs on-demand when the screen settles (~1.5 ms for 1080p).
++    #[cfg(feature = "vram")]
++    pub fn readback_texture(&mut self, out: &mut Vec<u8>) -> Option<(usize, usize, usize)> {
++        if !self.exact_gpu_dirty
++            || self.exact_gpu_copy.is_null()
++            || self.device.is_null()
++            || self.context.is_null()
++        {
++            return None;
++        }
++        let (w, h) = self.exact_tex_dims;
++        if w == 0 || h == 0 {
++            return None;
++        }
++        unsafe {
++            if self.exact_staging.is_null() {
++                let stage_desc = D3D11_TEXTURE2D_DESC {
++                    Width: w as UINT,
++                    Height: h as UINT,
++                    MipLevels: 1,
++                    ArraySize: 1,
++                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
++                    SampleDesc: DXGI_SAMPLE_DESC {
++                        Count: 1,
++                        Quality: 0,
++                    },
++                    Usage: D3D11_USAGE_STAGING,
++                    BindFlags: 0,
++                    CPUAccessFlags: D3D11_CPU_ACCESS_READ,
++                    MiscFlags: 0,
++                };
++                let mut stage_tex: *mut ID3D11Texture2D = ptr::null_mut();
++                if (*self.device.0).CreateTexture2D(&stage_desc, ptr::null(), &mut stage_tex)
++                    != S_OK
++                    || stage_tex.is_null()
++                {
++                    return None;
++                }
++                self.exact_staging = ComPtr(stage_tex);
++            }
++            (*self.context.0).CopyResource(
++                self.exact_staging.0 as *mut _,
++                self.exact_gpu_copy.0 as *mut _,
++            );
++            let mut mapped: D3D11_MAPPED_SUBRESOURCE = mem::zeroed();
++            if (*self.context.0).Map(
++                self.exact_staging.0 as *mut _,
++                0,
++                D3D11_MAP_READ,
++                0,
++                &mut mapped,
++            ) != S_OK
++            {
++                return None;
++            }
++            let row_bytes = w * 4;
++            let pitch = mapped.RowPitch as usize;
++            let ok = !mapped.pData.is_null() && pitch >= row_bytes;
++            if ok {
++                out.resize(row_bytes * h, 0);
++                let src_base = mapped.pData as *const u8;
++                if pitch == row_bytes {
++                    ptr::copy_nonoverlapping(src_base, out.as_mut_ptr(), row_bytes * h);
++                } else {
++                    for y in 0..h {
++                        ptr::copy_nonoverlapping(
++                            src_base.add(y * pitch),
++                            out.as_mut_ptr().add(y * row_bytes),
++                            row_bytes,
++                        );
++                    }
++                }
++            }
++            (*self.context.0).Unmap(self.exact_staging.0 as *mut _, 0);
++            self.exact_gpu_dirty = false;
++            ok.then_some((w, h, row_bytes))
++        }
+     }
+ 
+     unsafe fn load_frame(&mut self, timeout: UINT) -> io::Result<(*const u8, i32)> {
+@@ -543,6 +718,17 @@ impl Capturer {
                              return Err(io::Error::new(io::ErrorKind::Other, err.to_string()));
                          }
                      }
@@ -1163,6 +1463,17 @@ index 20c994e..5efcf13 100644
                  } else {
                      self.release_frame()?;
                      let r = self.load_frame(timeout)?;
+@@ -699,6 +885,10 @@ impl Capturer {
+                     }
+                 }
+             }
++            #[cfg(feature = "vram")]
++            if self.exact_capture && rotation == 0 && !final_texture.is_null() {
++                self.copy_exact_gpu(final_texture as *mut ID3D11Texture2D);
++            }
+             Ok((final_texture, rotation))
+         }
+     }
 diff --git a/libs/scrap/src/dxgi/wgc.rs b/libs/scrap/src/dxgi/wgc.rs
 new file mode 100644
 index 0000000..56a1f29
@@ -6149,7 +6460,7 @@ index 790f23b..e1b3490 100644
 +    }
 +}
 diff --git a/src/server/video_service.rs b/src/server/video_service.rs
-index a13aebb..ce3b817 100644
+index a13aebb..b8277fa 100644
 --- a/src/server/video_service.rs
 +++ b/src/server/video_service.rs
 @@ -65,6 +65,7 @@ use std::{
@@ -6160,23 +6471,33 @@ index a13aebb..ce3b817 100644
  
  #[cfg(windows)]
  const DXGI_RECOVERY_LIMIT: usize = 3;
-@@ -726,6 +727,9 @@ fn run(vs: VideoService) -> ResultType<()> {
+@@ -726,6 +727,15 @@ fn run(vs: VideoService) -> ResultType<()> {
      let mut yuv = Vec::new();
      let mut mid_data = Vec::new();
      let mut repeat_encode_counter = 0;
 +    // Tether: exact pixels of a still picture, for the connections whose viewer draws them.
 +    let mut exact = exact_still::ExactStill::default();
 +    let mut exact_ids: HashSet<i32> = HashSet::new();
++    #[cfg(feature = "vram")]
++    let mut exact_bgra: Vec<u8> = Vec::new();
++    #[cfg(feature = "vram")]
++    let mut last_tex_at: Option<Instant> = None;
++    #[cfg(feature = "vram")]
++    let mut last_tex_readback: Option<Instant> = None;
      let repeat_encode_max = 10;
      let mut encode_fail_counter = 0;
      let mut first_frame = true;
-@@ -815,8 +819,13 @@ fn run(vs: VideoService) -> ResultType<()> {
+@@ -815,8 +825,17 @@ fn run(vs: VideoService) -> ResultType<()> {
  
          let time = now - start;
          let ms = (time.as_secs() * 1000 + time.subsec_millis() as u64) as i64;
 +        // Measurements (`pts_wall`): repeats of a still picture are on the same clock as captured
 +        // frames, or the encoder would see time run backwards and refuse them.
 +        let ms = pts_wall().unwrap_or(ms);
++        #[cfg(feature = "vram")]
++        if encoder.input_texture() {
++            c.set_exact_capture(Encoder::any_exact_stills());
++        }
 +        let t_cap0 = time::Instant::now();
          let res = match c.frame(spf) {
              Ok(frame) => {
@@ -6184,15 +6505,42 @@ index a13aebb..ce3b817 100644
                  repeat_encode_counter = 0;
                  if frame.valid() {
                      let screenshot_key = (vs.source, display_idx);
-@@ -866,8 +875,16 @@ fn run(vs: VideoService) -> ResultType<()> {
+@@ -866,8 +885,42 @@ fn run(vs: VideoService) -> ResultType<()> {
                          }
                      }
  
+-                    let frame = frame.to(encoder.yuvfmt(), &mut yuv, &mut mid_data)?;
 +                    static_refresh.restore_quality(&mut encoder, quality);
-+                    exact.keep(&frame, Encoder::any_exact_stills());
++                    let exact_wanted = Encoder::any_exact_stills();
++                    let is_tex_frame = matches!(&frame, scrap::Frame::Texture(_));
++                    if !is_tex_frame {
++                        exact.keep(&frame, exact_wanted);
++                    }
++                    let enc_input = frame.to(encoder.yuvfmt(), &mut yuv, &mut mid_data)?;
++                    drop(frame);
++                    #[cfg(feature = "vram")]
++                    if is_tex_frame {
++                        last_tex_at = Some(now);
++                        if !exact_wanted {
++                            exact.keep_bgra(None, now);
++                        } else if exact.has_held() {
++                            let due = last_tex_readback
++                                .map_or(true, |t| now.duration_since(t) >= Duration::from_millis(150));
++                            if due {
++                                if let Some((w, h, stride)) = c.readback_texture(&mut exact_bgra) {
++                                    exact.keep_bgra(Some((&exact_bgra, w, h, stride)), now);
++                                    last_tex_readback = Some(now);
++                                } else {
++                                    exact.drop_held();
++                                }
++                            } else {
++                                exact.drop_held();
++                            }
++                        }
++                    }
 +                    // Tether: before the frame goes out, which strips of it the viewers still hold.
 +                    exact_before_frame(&mut exact, &mut exact_ids, &sp, display_idx);
-                     let frame = frame.to(encoder.yuvfmt(), &mut yuv, &mut mid_data)?;
++                    let frame = enc_input;
 +                    #[cfg(feature = "tauri")]
 +                    fluxrt_stats::captured(t_got, t_cap0.elapsed() - t_got);
                      static_refresh.on_frame(&frame);
@@ -6201,18 +6549,25 @@ index a13aebb..ce3b817 100644
                      let result = handle_one_frame(
                          display_idx,
                          &sp,
-@@ -900,6 +917,10 @@ fn run(vs: VideoService) -> ResultType<()> {
+@@ -900,6 +953,17 @@ fn run(vs: VideoService) -> ResultType<()> {
  
          match res {
              Err(ref e) if e.kind() == WouldBlock => {
 +                // Tether: whether this pass sent a video frame (a repeat of the still picture);
 +                // before one may go out, which strips the viewers hold (strips may have been sent).
 +                let mut frame_sent = false;
++                #[cfg(feature = "vram")]
++                if encoder.input_texture() && Encoder::any_exact_stills() && c.has_dirty_texture() {
++                    if let Some((w, h, stride)) = c.readback_texture(&mut exact_bgra) {
++                        exact.keep_bgra(Some((&exact_bgra, w, h, stride)), last_tex_at.unwrap_or(now));
++                        last_tex_readback = Some(now);
++                    }
++                }
 +                exact_before_frame(&mut exact, &mut exact_ids, &sp, display_idx);
                  #[cfg(windows)]
                  if dxgi_recovery_started
                      .map(|started| started.elapsed() >= DXGI_RECOVERY_FRAME_GRACE)
-@@ -949,10 +970,12 @@ fn run(vs: VideoService) -> ResultType<()> {
+@@ -949,19 +1013,43 @@ fn run(vs: VideoService) -> ResultType<()> {
                          )?
                          .send_conn_ids;
                          static_refresh.on_encoded(!send_conn_ids.is_empty());
@@ -6221,22 +6576,42 @@ index a13aebb..ce3b817 100644
                          send_counter += 1;
                      }
                  }
-+                let repeats = static_refresh.outputs();
-                 static_refresh.try_encode(
-                     &yuv,
-                     spf,
-@@ -962,6 +985,19 @@ fn run(vs: VideoService) -> ResultType<()> {
-                     &mut encoder,
-                     &mut frame_controller,
-                 )?;
-+                frame_sent |= static_refresh.outputs() != repeats;
+-                static_refresh.try_encode(
+-                    &yuv,
+-                    spf,
+-                    quality,
+-                    now,
+-                    ms,
+-                    &mut encoder,
+-                    &mut frame_controller,
+-                )?;
++                let exact_pending = !exact_ids.is_empty()
++                    && exact_ids.len() == sp.subscriber_ids().len()
++                    && exact.has_pending_strips(now, exact_still::STILL);
++                if !exact_pending {
++                    let repeats = static_refresh.outputs();
++                    static_refresh.try_encode(
++                        &yuv,
++                        spf,
++                        quality,
++                        now,
++                        ms,
++                        &mut encoder,
++                        &mut frame_controller,
++                    )?;
++                    frame_sent |= static_refresh.outputs() != repeats;
++                }
 +                // Tether: no frame in this pass: the exact pixels of the strips that have stood
 +                // still and that the viewers do not hold yet, in one message.
 +                if !frame_sent && !exact_ids.is_empty() {
 +                    // As many bytes a second as the video may use on this link right now, and less
 +                    // per pass while something else on the picture still changes.
 +                    let rate = (VIDEO_QOS.lock().unwrap().bitrate() as f64 * 125.0).max(exact_still::MIN_RATE);
-+                    let budget = if static_refresh.refined() { exact_still::PASS_BYTES } else { exact_still::PASS_BYTES_BUSY };
++                    let budget = if exact_pending || static_refresh.refined() {
++                        exact_still::PASS_BYTES
++                    } else {
++                        exact_still::PASS_BYTES_BUSY
++                    };
 +                    if let Some(msg) = exact.next_strips(display_idx, rate, budget, exact_still::STILL) {
 +                        // The loop waits until the connections have taken it, as for a frame.
 +                        frame_controller.set_send(now, sp.send_to_ids(msg, &exact_ids));
@@ -6245,7 +6620,7 @@ index a13aebb..ce3b817 100644
              }
              Err(err) => {
                  #[cfg(windows)]
-@@ -1007,8 +1043,11 @@ fn run(vs: VideoService) -> ResultType<()> {
+@@ -1007,8 +1095,11 @@ fn run(vs: VideoService) -> ResultType<()> {
          }
  
          let mut fetched_conn_ids = HashSet::new();
@@ -6257,7 +6632,7 @@ index a13aebb..ce3b817 100644
          while wait_begin.elapsed().as_millis() < timeout_millis as _ {
              if vs.source.is_monitor() {
                  check_privacy_mode_changed(&sp, display_idx, &c)?;
-@@ -1018,8 +1057,28 @@ fn run(vs: VideoService) -> ResultType<()> {
+@@ -1018,8 +1109,28 @@ fn run(vs: VideoService) -> ResultType<()> {
              if fetched_conn_ids.len() >= frame_controller.send_conn_ids.len() {
                  break;
              }
@@ -6286,7 +6661,7 @@ index a13aebb..ce3b817 100644
  
          let elapsed = now.elapsed();
          // may need to enable frame(timeout)
-@@ -1274,6 +1333,48 @@ fn refresh_allowed(unfed: bool, warmed_up: bool, latency_free: bool) -> bool {
+@@ -1274,6 +1385,48 @@ fn refresh_allowed(unfed: bool, warmed_up: bool, latency_free: bool) -> bool {
  }
  
  #[inline]
@@ -6335,7 +6710,7 @@ index a13aebb..ce3b817 100644
  fn handle_one_frame(
      display: usize,
      sp: &GenericService,
-@@ -1300,10 +1401,15 @@ fn handle_one_frame(
+@@ -1300,10 +1453,15 @@ fn handle_one_frame(
      let mut vpx_no_output = false;
      let first = *first_frame;
      *first_frame = false;
@@ -6351,7 +6726,7 @@ index a13aebb..ce3b817 100644
              vf.display = display as _;
              let mut msg = Message::new();
              msg.set_video_frame(vf);
-@@ -1315,6 +1421,8 @@ fn handle_one_frame(
+@@ -1315,6 +1473,8 @@ fn handle_one_frame(
              send_conn_ids = sp.send_video_frame(msg);
          }
          Err(e) => {
@@ -6360,7 +6735,7 @@ index a13aebb..ce3b817 100644
              vpx_no_output = e.is::<scrap::VpxNoOutput>();
              *encode_fail_counter += 1;
              // Encoding errors are not frequent except on Android
-@@ -1590,3 +1698,132 @@ mod tests {
+@@ -1590,3 +1750,132 @@ mod tests {
          assert!(refresh_allowed(true, false, false));
      }
  }
@@ -6495,10 +6870,10 @@ index a13aebb..ce3b817 100644
 +}
 diff --git a/src/server/video_service/exact_still.rs b/src/server/video_service/exact_still.rs
 new file mode 100644
-index 0000000..3f0531f
+index 0000000..3066f6f
 --- /dev/null
 +++ b/src/server/video_service/exact_still.rs
-@@ -0,0 +1,383 @@
+@@ -0,0 +1,434 @@
 +//! Tether: the exact pixels of the parts of the picture that stand still.
 +//!
 +//! Video is lossy and 4:2:0: small coloured text and photos stay a little off however long the
@@ -6528,16 +6903,16 @@ index 0000000..3f0531f
 +/// Rows per strip: small, so that a strip of a photo (which hardly compresses) is a few tens of
 +/// kB and the first frame of new motion never waits long behind one.
 +pub const ROWS: usize = 8;
-+/// A strip is sent once it has not changed for this long (not a whole second: a clock that
-+/// ticks every second would have its strip sent and thrown away each time).
-+pub(super) const STILL: Duration = Duration::from_millis(1500);
++/// A strip is sent once it has not changed for this long (350 ms gives crisp lossless text right
++/// after scrolling/moving stops while avoiding wasted work during active motion).
++pub(super) const STILL: Duration = Duration::from_millis(350);
 +/// Bytes of strips per loop pass, about: while the whole picture stands, and while something
 +/// else on it still changes (then a changed part's next frame waits behind less).
-+pub(super) const PASS_BYTES: usize = 32 * 1024;
-+pub(super) const PASS_BYTES_BUSY: usize = 8 * 1024;
++pub(super) const PASS_BYTES: usize = 128 * 1024;
++pub(super) const PASS_BYTES_BUSY: usize = 32 * 1024;
 +/// Bytes per second the strips may use at least; normally the video bitrate of the moment, so a
 +/// link the QoS controller has throttled gets its exact picture slowly instead of being flooded.
-+pub(super) const MIN_RATE: f64 = 16_000.0;
++pub(super) const MIN_RATE: f64 = 64_000.0;
 +
 +#[derive(Default)]
 +pub(super) struct ExactStill {
@@ -6562,6 +6937,35 @@ index 0000000..3f0531f
 +    pub(super) fn keep(&mut self, frame: &scrap::Frame, wanted: bool) {
 +        let px = if wanted { pixels(frame) } else { None };
 +        self.keep_pixels(px, Instant::now());
++    }
++
++    /// Feed BGRA pixels directly (used by GPU VRAM readback when a texture frame settles).
++    #[cfg(feature = "vram")]
++    pub(super) fn keep_bgra(&mut self, px: Option<(&[u8], usize, usize, usize)>, now: Instant) {
++        self.keep_pixels(px, now);
++    }
++
++    /// Whether any strip is currently held by viewers.
++    #[cfg(feature = "vram")]
++    pub(super) fn has_held(&self) -> bool {
++        self.held.iter().any(|h| h.is_some())
++    }
++
++    /// Drop held strip markers immediately (e.g. rapid GPU motion) so viewers clear stale overlays
++    /// before the next video frame with zero ghosting.
++    #[cfg(feature = "vram")]
++    pub(super) fn drop_held(&mut self) {
++        self.held.iter_mut().for_each(|h| *h = None);
++    }
++
++    /// Whether at least one unheld strip has stood still for `still` and is ready to send.
++    pub(super) fn has_pending_strips(&self, now: Instant, still: Duration) -> bool {
++        self.h > 0
++            && self
++                .held
++                .iter()
++                .zip(self.changed.iter())
++                .any(|(h, c)| h.is_none() && now.duration_since(*c) >= still)
 +    }
 +
 +    fn keep_pixels(&mut self, px: Option<(&[u8], usize, usize, usize)>, now: Instant) {
@@ -6880,6 +7284,28 @@ index 0000000..3f0531f
 +        // The cursor stops: a second later its strip follows.
 +        e.debt = 0.0;
 +        assert_eq!(rows(&e.strips_at(0, 1e9, 1 << 20, sec, t + sec * 2)), [(16, 4)]);
++    }
++
++    #[test]
++    fn pending_strips_and_drop_held_behave_for_gpu_readback() {
++        let t = Instant::now();
++        let wait = Duration::from_millis(350);
++        let pic = vec![42u8; 16 * 16];
++        let mut e = ExactStill::default();
++        assert!(!e.has_pending_strips(t + wait, wait));
++        e.keep_pixels(Some((&pic, 4, 16, 16)), t);
++        assert!(!e.has_pending_strips(t + Duration::from_millis(200), wait));
++        assert!(e.has_pending_strips(t + wait, wait));
++        let sent = e.strips_at(0, 1e9, 1 << 20, wait, t + wait);
++        assert_eq!(rows(&sent), [(0, 8), (8, 8)]);
++        assert!(!e.has_pending_strips(t + wait * 2, wait));
++        #[cfg(feature = "vram")]
++        {
++            assert!(e.has_held());
++            e.drop_held();
++            assert!(!e.has_held());
++            assert!(exact(&e.list_if_changed(0).unwrap()).same.is_empty());
++        }
 +    }
 +}
 diff --git a/src/server/video_service/static_refresh.rs b/src/server/video_service/static_refresh.rs

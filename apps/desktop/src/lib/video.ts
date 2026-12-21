@@ -28,9 +28,47 @@ const CODEC_STRING: Record<number, string> = {
 // screen had, so nothing else is converted. Hardware H.264/H.265 hosts convert on the GPU: left as decoded.
 const HOST_BT601: VideoColorSpaceInit = { primaries: "bt709", transfer: "iec61966-2-1", matrix: "smpte170m", fullRange: false };
 
-export function decoderConfig(codec: number): VideoDecoderConfig {
+export function detectCodecString(codec: number, data?: Uint8Array): string {
+  if (codec === CODEC.vp9 && data && data.length >= 1 && (data[0] & 0xc0) === 0x80) {
+    // VP9 uncompressed header: bit5 = profile_low_bit, bit4 = profile_high_bit.
+    const profile = ((data[0] >> 5) & 1) | (((data[0] >> 4) & 1) << 1);
+    if (profile === 1) return "vp09.01.10.08"; // 4:4:4 / 4:2:2 8-bit
+    if (profile === 2) return "vp09.02.10.10";
+    if (profile === 3) return "vp09.03.10.10";
+    return "vp09.00.10.08";
+  }
+  if (codec === CODEC.av1 && data && data.length >= 4) {
+    // Scan leading AV1 OBUs for OBU_SEQUENCE_HEADER (type 1) to read 3-bit seq_profile.
+    let pos = 0;
+    for (let step = 0; step < 6 && pos < data.length; step++) {
+      const hdr = data[pos++];
+      if ((hdr & 0x80) !== 0) break; // forbidden bit
+      const obuType = (hdr >> 3) & 0x0f;
+      const hasExt = (hdr & 0x04) !== 0;
+      const hasSize = (hdr & 0x02) !== 0;
+      if (hasExt) pos++;
+      let size = 0;
+      if (hasSize) {
+        for (let i = 0; i < 8 && pos < data.length; i++) {
+          const b = data[pos++];
+          size |= (b & 0x7f) << (i * 7);
+          if ((b & 0x80) === 0) break;
+        }
+      }
+      if (obuType === 1 && pos < data.length) {
+        const seqProfile = (data[pos] >> 5) & 0x07;
+        return seqProfile === 1 ? "av01.1.08M.08" : "av01.0.08M.08";
+      }
+      if (!hasSize || size <= 0) break;
+      pos += size;
+    }
+  }
+  return CODEC_STRING[codec];
+}
+
+export function decoderConfig(codec: number, codecStr?: string): VideoDecoderConfig {
   const libyuv = codec === CODEC.vp8 || codec === CODEC.vp9 || codec === CODEC.av1;
-  return { codec: CODEC_STRING[codec], optimizeForLatency: true, hardwareAcceleration: "no-preference", ...(libyuv && { colorSpace: HOST_BT601 }) };
+  return { codec: codecStr ?? CODEC_STRING[codec], optimizeForLatency: true, hardwareAcceleration: "no-preference", ...(libyuv && { colorSpace: HOST_BT601 }) };
 }
 
 export interface Packet {
@@ -156,6 +194,16 @@ export class ExactRows {
     return out;
   }
 
+  /** Count of lossless RGB strips currently held for the current frame size. */
+  get heldCount(): number {
+    return this.held.size;
+  }
+
+  /** Total strips covering the current frame height (8 rows/strip). */
+  get totalStrips(): number {
+    return this.h > 0 ? Math.ceil(this.h / 8) : 0;
+  }
+
   /** Another connection to the host: its list was for the one before. */
   reconnect() {
     this.listed.clear();
@@ -269,6 +317,14 @@ export interface VideoStats {
   renderMs: number;
   /** Sharpening: "off", or the mode and the strength of the last draw. */
   sharpen: string;
+  /** Lossless RGB strips currently overlaid on static screen regions (`exact_still`). */
+  exactHeld: number;
+  /** Total 8-row strips covering the frame height. */
+  exactTotal: number;
+  /** True when the canvas device pixels match the remote frame 1:1 (zero scaling loss). */
+  pixelExact: boolean;
+  /** Render scale percentage relative to remote width (100 = 1:1). */
+  scalePct: number;
 }
 
 /** Debug measurement mode (localStorage `tether.renderSync` = 1, read once a second): every draw
@@ -301,6 +357,7 @@ export class VideoPipeline {
   private sync = syncMode();
   private decoder: VideoDecoder | null = null;
   private codec = 0;
+  private codecStr = "";
   private key = new KeyRecovery();
   private retryTimer: ReturnType<typeof setInterval> | undefined;
   private lastDraw = 0;
@@ -313,7 +370,7 @@ export class VideoPipeline {
   private w = 0;
   private expected: { w: number; h: number } | null = null;
   private h = 0;
-  stats: VideoStats = { fps: 0, inFps: 0, coded: "", decodeMs: 0, width: 0, height: 0, codec: "", maxGapMs: 0, keyRequests: 0, dropped: 0, renderMs: 0, sharpen: "off" };
+  stats: VideoStats = { fps: 0, inFps: 0, coded: "", decodeMs: 0, width: 0, height: 0, codec: "", maxGapMs: 0, keyRequests: 0, dropped: 0, renderMs: 0, sharpen: "off", exactHeld: 0, exactTotal: 0, pixelExact: false, scalePct: 100 };
   private packets = 0;
   private decodedSinceConfigure = 0;
   display = 0;
@@ -467,9 +524,10 @@ export class VideoPipeline {
     this.renderSum += performance.now() - t;
   }
 
-  private configure(codec: number) {
+  private configure(codec: number, codecStr?: string) {
     this.decoder?.state !== "closed" && this.decoder?.close();
     this.codec = codec;
+    this.codecStr = codecStr ?? CODEC_STRING[codec];
     this.pending.clear();
     const dec = new VideoDecoder({
       output: (frame) => this.output(frame),
@@ -479,16 +537,19 @@ export class VideoPipeline {
         this.cb.onFail(codec, this.display);
       },
     });
-    dec.configure(decoderConfig(codec));
+    dec.configure(decoderConfig(codec, this.codecStr));
     this.decoder = dec;
     this.decodedSinceConfigure = 0;
-    this.stats.codec = Object.entries(CODEC).find(([, v]) => v === codec)?.[0]?.toUpperCase() ?? "";
+    const baseName = Object.entries(CODEC).find(([, v]) => v === codec)?.[0]?.toUpperCase() ?? "";
+    const is444 = this.codecStr === "vp09.01.10.08" || this.codecStr === "vp09.03.10.10" || this.codecStr === "av01.1.08M.08";
+    this.stats.codec = is444 ? `${baseName} 4:4:4` : baseName;
   }
 
   private decode(p: Packet) {
     this.native = false;
-    if (!this.decoder || this.decoder.state === "closed" || p.codec !== this.codec) {
-      this.configure(p.codec);
+    const nextStr = p.key ? detectCodecString(p.codec, p.data) : (p.codec === this.codec && this.codecStr ? this.codecStr : CODEC_STRING[p.codec]);
+    if (!this.decoder || this.decoder.state === "closed" || p.codec !== this.codec || (p.key && nextStr !== this.codecStr)) {
+      this.configure(p.codec, nextStr);
     }
     const dec = this.decoder!;
     // A fresh decoder (new codec, display switch, error) can only start from a key frame.
@@ -593,6 +654,10 @@ export class VideoPipeline {
         dropped: this.dropped,
         renderMs: this.frames ? +(this.renderSum / this.frames).toFixed(2) : 0,
         sharpen: this.gl ? `${this.sharpen} ${this.gl.amount.toFixed(2)}` : this.sharpen === "off" ? "off" : "unavailable (2D canvas)",
+        exactHeld: this.native ? 0 : this.exactRows.heldCount,
+        exactTotal: this.exactRows.totalStrips,
+        pixelExact: this.gl ? this.gl.isPixelExact : this.w > 0 && Math.abs(this.canvas.width - this.w) <= 1 && Math.abs(this.canvas.height - this.h) <= 1,
+        scalePct: this.w > 0 && this.canvas.width > 0 ? Math.round((this.canvas.width / this.w) * 100) : 100,
       };
       this.renderSum = 0;
       this.sync = syncMode();

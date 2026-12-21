@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AMOUNT, loadSharpen, saveSharpen, sharpenAmount, tapStep } from "./sharpen";
+import { AMOUNT, downscaleOffset, loadSharpen, saveSharpen, sharpenAmount, tapStep } from "./sharpen";
 
 describe("sharpen setting", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -57,5 +57,13 @@ describe("tapStep", () => {
     expect(tapStep({ w: 2560, h: 1440 }, { w: 1280, h: 720 })).toBe(2);
     expect(tapStep({ w: 1280, h: 720 }, { w: 2560, h: 1440 })).toBe(1);
     expect(tapStep({ w: 1920, h: 1080 }, { w: 0, h: 0 })).toBe(1);
+  });
+});
+
+describe("downscaleOffset", () => {
+  it("is zero at 1:1 or upscaling and quarter-pixel when shrinking", () => {
+    expect(downscaleOffset({ w: 1920, h: 1080 }, { w: 1920, h: 1080 })).toEqual([0, 0]);
+    expect(downscaleOffset({ w: 1280, h: 720 }, { w: 1920, h: 1080 })).toEqual([0, 0]);
+    expect(downscaleOffset({ w: 1920, h: 1080 }, { w: 1280, h: 720 })).toEqual([0.25 / 1280, 0.25 / 720]);
   });
 });

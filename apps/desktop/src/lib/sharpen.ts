@@ -25,7 +25,7 @@ export function saveSharpen(m: SharpenMode) {
 /** Shader strengths (k in the shader), chosen with e2e/sharpen-quality.mjs (docs/performance.md).
  * 0.2 on a scaled picture brings the text sharpness of soft pictures (key frames, H.264 at 1 Mbps)
  * to that of the ideally scaled original and lowers their error; well-coded ones gain ≤ 10 %. */
-export const AMOUNT = { scaled: 0.25, strong: 0.55 };
+export const AMOUNT = { scaled: 0.35, strong: 0.60 };
 
 type Size = { w: number; h: number };
 
@@ -45,6 +45,15 @@ export function tapStep(src: Size, dst: Size): number {
   return dst.w > 0 ? Math.max(1, src.w / dst.w) : 1;
 }
 
+/** Symmetric sub-pixel UV offset for 4-tap supersampled downscaling when shrinking (>4%).
+ * Returns [0, 0] at 1:1 or upscaling so 1:1 lossless RGB pixels stay bit-exact. */
+export function downscaleOffset(src: Size, dst: Size): [number, number] {
+  if (src.w <= 0 || src.h <= 0 || dst.w <= 0 || dst.h <= 0) return [0, 0];
+  const ox = src.w > dst.w * 1.04 ? 0.25 / dst.w : 0;
+  const oy = src.h > dst.h * 1.04 ? 0.25 / dst.h : 0;
+  return [ox, oy];
+}
+
 const VS = `#version 300 es
 out vec2 uv;
 void main() {
@@ -53,30 +62,40 @@ void main() {
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-// Exact pixel-center sampling (gl.NEAREST at 1:1 for zero softening, gl.LINEAR when scaled)
-// + clamped luma unsharp mask from a 5-tap cross (no colour fringes, no halos or ringing,
-// zero coordinate shift).
+// Exact pixel-center sampling (gl.NEAREST at 1:1 for zero softening; symmetric 4-tap supersampled
+// downscaling when shrinking so 1px font stems stay even without shimmer or shift)
+// + clamped luma unsharp mask from a 5-tap cross (no colour fringes, no halos or ringing).
 const FS = `#version 300 es
 precision highp float;
 uniform sampler2D t;
 uniform vec2 d;
+uniform vec2 ds;
 uniform float k;
 uniform bool bgra;
 in vec2 uv;
 out vec4 o;
 const vec3 Y = vec3(0.299, 0.587, 0.114);
+vec3 samplePx(vec2 p) {
+  if (ds.x <= 0.0 && ds.y <= 0.0) return texture(t, p).rgb;
+  return 0.25 * (
+    texture(t, p + vec2(-ds.x, -ds.y)).rgb +
+    texture(t, p + vec2( ds.x, -ds.y)).rgb +
+    texture(t, p + vec2(-ds.x,  ds.y)).rgb +
+    texture(t, p + vec2( ds.x,  ds.y)).rgb
+  );
+}
 void main() {
-  vec3 c = texture(t, uv).rgb;
+  vec3 c = samplePx(uv);
   if (k > 0.0) {
-    vec3 n = texture(t, uv - vec2(0.0, d.y)).rgb;
-    vec3 s = texture(t, uv + vec2(0.0, d.y)).rgb;
-    vec3 w = texture(t, uv - vec2(d.x, 0.0)).rgb;
-    vec3 e = texture(t, uv + vec2(d.x, 0.0)).rgb;
+    vec3 n = samplePx(uv - vec2(0.0, d.y));
+    vec3 s = samplePx(uv + vec2(0.0, d.y));
+    vec3 w = samplePx(uv - vec2(d.x, 0.0));
+    vec3 e = samplePx(uv + vec2(d.x, 0.0));
     vec3 mn = min(c, min(min(n, s), min(w, e)));
     vec3 mx = max(c, max(max(n, s), max(w, e)));
     float lc = dot(c, Y);
     float lap = lc - 0.25 * (dot(n, Y) + dot(s, Y) + dot(w, Y) + dot(e, Y));
-    float gate = smoothstep(0.015, 0.06, dot(mx - mn, Y));
+    float gate = smoothstep(0.012, 0.05, dot(mx - mn, Y));
     c = clamp(c + k * gate * lap, mn, mx);
   }
   o = vec4(bgra ? c.bgr : c, 1.0);
@@ -105,9 +124,14 @@ export class GlRenderer {
   src = { w: 0, h: 0 };
   private bgra = false;
   private ro: ResizeObserver | null = null;
-  private u: { d: WebGLUniformLocation | null; k: WebGLUniformLocation | null; bgra: WebGLUniformLocation | null };
+  private u: { d: WebGLUniformLocation | null; ds: WebGLUniformLocation | null; k: WebGLUniformLocation | null; bgra: WebGLUniformLocation | null };
   private filterLinear = true;
   private px = new Uint8Array(4);
+
+  /** True when output canvas device pixels match the remote frame 1:1 (zero scaling loss). */
+  get isPixelExact(): boolean {
+    return this.src.w > 0 && Math.abs(this.canvas.width - this.src.w) <= 1 && Math.abs(this.canvas.height - this.src.h) <= 1;
+  }
 
   private constructor(
     private canvas: HTMLCanvasElement,
@@ -116,7 +140,7 @@ export class GlRenderer {
     private tex: WebGLTexture,
     private onLost: () => void,
   ) {
-    this.u = { d: gl.getUniformLocation(prog, "d"), k: gl.getUniformLocation(prog, "k"), bgra: gl.getUniformLocation(prog, "bgra") };
+    this.u = { d: gl.getUniformLocation(prog, "d"), ds: gl.getUniformLocation(prog, "ds"), k: gl.getUniformLocation(prog, "k"), bgra: gl.getUniformLocation(prog, "bgra") };
     canvas.addEventListener("webglcontextlost", this.lost);
   }
 
@@ -214,7 +238,9 @@ export class GlRenderer {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
     }
     gl.viewport(0, 0, dst.w, dst.h);
+    const [dsx, dsy] = downscaleOffset(this.src, dst);
     gl.uniform2f(this.u.d, step / w, step / h);
+    gl.uniform2f(this.u.ds, dsx, dsy);
     gl.uniform1f(this.u.k, this.amount);
     gl.uniform1i(this.u.bgra, this.bgra ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

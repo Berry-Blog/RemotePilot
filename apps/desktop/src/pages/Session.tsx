@@ -391,6 +391,7 @@ function RemoteView({
   const [privacyOn, setPrivacyOn] = useState(false);
   const [blockInputOn, setBlockInputOn] = useState(false);
   const [vddOn, setVddOn] = useState(false);
+  const [compactBar, setCompactBar] = useState(false);
   const [dropHover, setDropHover] = useState(false);
   const dropJobId = useRef(5000);
   const activeRef = useRef(active);
@@ -1155,6 +1156,20 @@ function RemoteView({
     );
   };
 
+  const toggleI444 = (on: boolean) => {
+    setI444(on);
+    savePeerPrefs(peer, { i444: on });
+    invoke("session_i444", { key, enable: on }).then(
+      () =>
+        toast.show(
+          on
+            ? t("已开启 4:4:4 真彩清晰文字（自动切换 VP9 4:4:4 全色度编码）", "True-color 4:4:4 enabled (VP9 4:4:4)")
+            : t("已关闭 4:4:4（恢复 GPU 硬编 + 静止无损 RGB 文字精修）", "4:4:4 disabled (GPU H.265 + lossless still text)"),
+        ),
+      () => {},
+    );
+  };
+
   const togglePrivacy = () => {
     const next = !privacyOn;
     act(
@@ -1291,8 +1306,18 @@ function RemoteView({
             <div className="no-drag flex items-center gap-0.5">
               <button
                 type="button"
-                aria-label={t("全屏显示", "Full screen")}
-                title={t("全屏显示", "Full screen")}
+                aria-label={compactBar ? t("展开快捷功能栏", "Show quick bar") : t("收起快捷功能栏（更大画面）", "Collapse quick bar for larger screen")}
+                title={compactBar ? t("展开第二行快捷功能栏", "Expand quick feature bar") : t("收起第二行快捷栏，让远程画面更大更接近 1:1", "Collapse quick bar for larger canvas")}
+                onClick={() => setCompactBar((v) => !v)}
+                className="flex h-7 items-center gap-1 rounded-md px-1.5 text-[11px] text-white/65 transition hover:bg-white/10 hover:text-white"
+              >
+                <ChevronDown size={13} className={`transition-transform ${compactBar ? "" : "rotate-180"}`} />
+                <span className="max-[900px]:hidden">{compactBar ? t("展开栏", "Bar") : t("收起栏", "Compact")}</span>
+              </button>
+              <button
+                type="button"
+                aria-label={t("全屏显示（1:1 最清晰）", "Full screen (1:1 sharpest)")}
+                title={t("全屏显示（隐藏顶部栏，实现 1:1 原生像素最清晰字体）", "Full screen (true 1:1 native pixel sharpness)")}
                 onClick={toggleFullscreen}
                 className="grid h-7 w-8 place-items-center rounded-md text-white/75 transition hover:bg-white/10 hover:text-white"
               >
@@ -1328,8 +1353,8 @@ function RemoteView({
             </div>
           </div>
 
-          {/* Row 2: Always-visible Quick Feature Bar (Privacy, Lock Input, VDD, Shortcuts, Quality, Resolution, Files, More Tools) */}
-          <div className="no-drag flex min-h-8 flex-wrap items-center gap-1 border-b border-white/10 bg-[#191c22] px-2 py-1 text-[11px]">
+          {/* Row 2: Always-visible Quick Feature Bar (collapsible for more vertical pixels) */}
+          {!compactBar && <div className="no-drag flex min-h-8 flex-wrap items-center gap-1 border-b border-white/10 bg-[#191c22] px-2 py-1 text-[11px]">
             {(info?.platform ?? "").toLowerCase().startsWith("windows") && (
               <>
                 <button
@@ -1402,6 +1427,16 @@ function RemoteView({
               <Gauge size={12} />
               <span>{imageQuality === "best" ? t("超清", "Sharp") : imageQuality === "balanced" ? t("均衡", "Balanced") : t("流畅", "Fast")}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => toggleI444(!i444)}
+              title={t("开启/关闭 4:4:4 全色度真彩模式（静止文字已自动无损 RGB 精修；开 4:4:4 连拖动也不偏色）", "Toggle true-color 4:4:4 chroma mode")}
+              className={`flex h-6 shrink-0 items-center gap-1 rounded-md px-2 font-mono transition ${
+                i444 ? "bg-accent/30 font-semibold text-white" : "text-white/75 hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              <span>4:4:4</span>
+            </button>
             <ResolutionMenu
               current={{ width: frameSize.w || display.width, height: frameSize.h || display.height }}
               original={origResRef.current}
@@ -1409,6 +1444,17 @@ function RemoteView({
               onSelect={changeResolution}
               onMatchLocal={matchLocalWindowResolution}
             />
+            <button
+              type="button"
+              onClick={() => setFit(fit === "fit" ? "original" : "fit")}
+              title={fit === "fit" ? t("切换到 1:1 原始像素（零缩放损失，字体最锐利）", "Switch to 1:1 native pixels (sharpest text)") : t("切换回适应窗口显示", "Switch back to fit window")}
+              className={`flex h-6 shrink-0 items-center gap-1 rounded-md px-2 transition ${
+                fit === "original" ? "bg-ok/25 font-medium text-ok" : "text-white/75 hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              {fit === "original" ? <Expand size={12} /> : <Scan size={12} />}
+              <span>{fit === "original" ? t("1:1 原始", "1:1") : t("适应", "Fit")}</span>
+            </button>
             <button
               type="button"
               onClick={() => act(api.openSession(peer, "file-transfer", key))}
@@ -1449,7 +1495,7 @@ function RemoteView({
               <SlidersHorizontal size={12} />
               <span>{t("更多工具", "More")}</span>
             </button>
-          </div>
+          </div>}
         </div>
       )}
 
@@ -1563,7 +1609,7 @@ function RemoteView({
           }}
           onClick={() => reveal.current()}
           onFocus={() => reveal.current()}
-          className={`animate-fade absolute left-1/2 z-20 grid h-3.5 w-16 -translate-x-1/2 place-items-center rounded-b-lg border border-t-0 border-white/10 bg-black/45 text-white/60 backdrop-blur transition hover:h-5 hover:bg-black/70 hover:text-white ${fullscreen ? "top-0" : "top-16"}`}
+          className={`animate-fade absolute left-1/2 z-20 grid h-3.5 w-16 -translate-x-1/2 place-items-center rounded-b-lg border border-t-0 border-white/10 bg-black/45 text-white/60 backdrop-blur transition hover:h-5 hover:bg-black/70 hover:text-white ${fullscreen ? "top-0" : compactBar ? "top-8" : "top-16"}`}
         >
           <ChevronDown size={12} />
         </button>
@@ -1571,7 +1617,7 @@ function RemoteView({
 
       {/* floating toolbar */}
       <div
-        className={`pointer-events-none absolute inset-x-0 z-20 flex justify-center transition duration-200 ${fullscreen ? "top-0" : "top-16"} ${
+        className={`pointer-events-none absolute inset-x-0 z-20 flex justify-center transition duration-200 ${fullscreen ? "top-0" : compactBar ? "top-8" : "top-16"} ${
           (toolbar || chat.unread > 0) && connected && frameSize.w ? "translate-y-0 opacity-100" : "pointer-events-none invisible -translate-y-3 opacity-0"
         }`}
       >
@@ -1671,14 +1717,7 @@ function RemoteView({
               );
             }}
             i444={i444}
-            onI444={(on) => {
-              setI444(on);
-              savePeerPrefs(peer, { i444: on });
-              invoke("session_i444", { key, enable: on }).then(
-                () => toast.show(on ? t("已开启 4:4:4 真彩清晰文字模式", "True-color 4:4:4 mode enabled") : t("已关闭 4:4:4 模式（恢复 4:2:0）", "True-color 4:4:4 mode disabled")),
-                () => {},
-              );
-            }}
+            onI444={toggleI444}
             codec={codecPref}
             onCodec={(c) => {
               setCodecPref(c);
@@ -1798,6 +1837,8 @@ function RemoteView({
                   `目标码率: ${quality.target_bitrate ? `${(quality.target_bitrate / 1000).toFixed(1)} Mbps` : "–"}`,
                   `传输速率: ${quality.speed ?? "–"}`,
                   `分辨率: ${vstats?.width ? `${vstats.width}×${vstats.height} (编码 ${vstats.coded})` : "–"}`,
+                  `无损文字精修: ${vstats ? (vstats.exactHeld > 0 ? `已覆盖 ${vstats.exactHeld}/${vstats.exactTotal} 块 (原图 RGB)` : "动态传输中") : "–"}`,
+                  `像素映射: ${vstats ? (vstats.pixelExact ? "1:1 原生点对点" : `缩放 ${vstats.scalePct}%`) : "–"}`,
                   `连接链路: ${route ?? "–"}`,
                   `端到端加密: ${secured == null ? "–" : secured ? "已启用" : "未启用"}`,
                 ].join("\n");
@@ -1816,6 +1857,26 @@ function RemoteView({
           <Stat k={t("目标码率", "bitrate")} v={quality.target_bitrate ? `${(quality.target_bitrate / 1000).toFixed(1)} Mbps` : "–"} />
           <Stat k={t("传输速率", "speed")} v={quality.speed ?? "–"} />
           <Stat k={t("画面尺寸", "frame")} v={vstats?.width ? `${vstats.width}×${vstats.height} (${vstats.coded})` : "–"} />
+          <Stat
+            k={t("无损文字", "lossless")}
+            v={
+              vstats
+                ? vstats.exactHeld > 0
+                  ? `${vstats.exactHeld}/${vstats.exactTotal} ${t("块 (原图 RGB)", "strips (RGB)")}`
+                  : t("动态中（静止 0.35s 触发）", "waiting still")
+                : "–"
+            }
+          />
+          <Stat
+            k={t("像素映射", "scaling")}
+            v={
+              vstats
+                ? vstats.pixelExact
+                  ? t("1:1 原生点对点", "1:1 pixel-exact")
+                  : t(`缩放 ${vstats.scalePct}%（全屏/1:1 最清晰）`, `scaled ${vstats.scalePct}%`)
+                : "–"
+            }
+          />
           <Stat
             k={t("连接链路", "route")}
             v={
