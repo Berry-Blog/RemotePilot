@@ -616,6 +616,9 @@ export class VideoPipeline {
     this.native = true;
     this.fed++;
     if (this.devStall === "native") return this.cb.onRgbaDrawn?.();
+    // Native RGBA frames are complete decoded pictures: satisfy KeyRecovery so retryTimer
+    // never keeps firing session_refresh every second in native decoding mode.
+    if (this.key.waiting) this.keyArrived();
     this.resize(p.width, p.height);
     const px = new Uint8ClampedArray(p.data.buffer as ArrayBuffer, p.data.byteOffset, p.width * p.height * 4);
     this.timed(() => {
@@ -690,8 +693,13 @@ export class VideoPipeline {
    * the host screen is idle, KeyRecovery asks for a refresh after KEY_RETRY_MS instead of freezing. */
   connected() {
     this.exactRows.reconnect();
-    this.key.expect(performance.now());
-    this.startKeyRetry();
+    // Only wait for an initial key frame when no video has arrived yet; on fast LAN links
+    // the first key frame can arrive before peer_info, and setting key.waiting then would
+    // drop subsequent deltas and trip the watchdog into native decoding.
+    if (this.drawn === 0 && this.fed === 0) {
+      this.key.expect(performance.now());
+      this.startKeyRetry();
+    }
   }
 
   /** The host's size of the shown display (peer_info), used to size frames (see renderSize). */

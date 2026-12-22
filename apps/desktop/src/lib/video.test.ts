@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { CODEC, decoderConfig, detectCodecString, KEY_RETRY_MS, ExactRows, KeyRecovery, NATIVE_MS, renderSize, STALL_FRAMES, STALL_MS, watchdog, WATCH0, watchNative, type Watch } from "./video";
+import { describe, expect, it, vi } from "vitest";
+import { CODEC, decoderConfig, detectCodecString, KEY_RETRY_MS, ExactRows, KeyRecovery, NATIVE_MS, PKT_RGBA, renderSize, STALL_FRAMES, STALL_MS, VideoPipeline, watchdog, WATCH0, watchNative, type Watch } from "./video";
 
 describe("decoderConfig", () => {
   it("decodes the software codecs with the host's BT.601 limited-range matrix", () => {
@@ -252,5 +252,46 @@ describe("ExactRows", () => {
     e.list(2, list(8, 12));
     e.video(false);
     expect(drawn(e)).toEqual([[8, 2]]);
+  });
+});
+
+describe("VideoPipeline native keyframe recovery", () => {
+  const makeRgbaPacket = (w = 2, h = 2) => {
+    const buf = new ArrayBuffer(16 + w * h * 4);
+    const v = new DataView(buf);
+    v.setUint8(0, PKT_RGBA);
+    v.setUint32(4, w, true);
+    v.setUint32(8, h, true);
+    return buf;
+  };
+
+  it("clears KeyRecovery on PKT_RGBA frames and does not spam session_refresh", () => {
+    vi.useFakeTimers();
+    const prevImageData = globalThis.ImageData;
+    (globalThis as Record<string, unknown>).ImageData = class {
+      constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+    };
+    try {
+      const ctx = { putImageData: vi.fn(), drawImage: vi.fn() };
+      const canvas = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
+      const onNeedKey = vi.fn();
+      const pipe = new VideoPipeline(canvas, { onFail: vi.fn(), onNeedKey, onSize: vi.fn() }, "off", false);
+
+      // Connected before first frame -> waits for key frame, then native RGBA arrives and cancels timer.
+      pipe.connected();
+      pipe.push(makeRgbaPacket());
+      vi.advanceTimersByTime(KEY_RETRY_MS * 5);
+      expect(onNeedKey).not.toHaveBeenCalled();
+
+      // Re-calling connected() once frames are already drawn must not restart keyframe waiting.
+      pipe.connected();
+      vi.advanceTimersByTime(KEY_RETRY_MS * 3);
+      expect(onNeedKey).not.toHaveBeenCalled();
+
+      pipe.close();
+    } finally {
+      (globalThis as Record<string, unknown>).ImageData = prevImageData;
+      vi.useRealTimers();
+    }
   });
 });
