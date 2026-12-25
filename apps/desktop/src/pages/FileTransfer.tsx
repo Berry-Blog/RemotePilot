@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, CheckCircle2, File, Folder, FolderPlus, HardDrive, RefreshCw, Trash2, XCircle } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowUp, ArrowUpFromLine, CheckCircle2, ChevronDown, File, Folder, FolderPlus, HardDrive, Home, Monitor, RefreshCw, Trash2, XCircle } from "lucide-react";
 import { formatId, invoke, subscribe, videoChannel } from "../lib/ipc";
 import { Button, IconButton, Logo, Modal, TextField, TitleBar } from "../components/ui";
 import { errorText } from "../lib/policy";
 import { useLang } from "../lib/i18n";
 import { clickSelect, emptySelection, moveSelect, selectAll } from "../lib/selection";
 import { passwordWhy, RESUME_GRACE_MS } from "../lib/login";
-import { DRIVES, join, parent } from "../lib/paths";
+import { DRIVES, join, normalizeInputPath, parent } from "../lib/paths";
 
 interface Entry {
   name: string;
@@ -77,6 +77,13 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
   const localSep = navigator.userAgent.includes("Windows") ? "\\" : "/";
   const [local, setLocal] = useState<{ path: string; entries: Entry[] }>({ path: "", entries: [] });
   const [remote, setRemote] = useState<{ path: string; entries: Entry[] }>({ path: "", entries: [] });
+  const [localHome, setLocalHome] = useState("");
+  const [remoteHome, setRemoteHome] = useState("");
+  const [localBackStack, setLocalBackStack] = useState<string[]>([]);
+  const [remoteBackStack, setRemoteBackStack] = useState<string[]>([]);
+  const [localRecent, setLocalRecent] = useState<string[]>([]);
+  const [remoteRecent, setRemoteRecent] = useState<string[]>([]);
+  const localPathRef = useRef("");
   const [toDelete, setToDelete] = useState<{ remote: boolean; items: Entry[] } | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [hostname, setHostname] = useState("");
@@ -84,16 +91,32 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
   // Remote folders being deleted: job id -> [folder path, separator].
   const dirDeletes = useRef(new Map<number, [string, string]>());
 
-  const loadLocal = useCallback(async (path: string) => {
+  const recordRecent = (setter: React.Dispatch<React.SetStateAction<string[]>>, path: string) => {
+    if (!path || path === DRIVES) return;
+    setter((prev) => [path, ...prev.filter((p) => p !== path)].slice(0, 12));
+  };
+
+  const loadLocal = useCallback(async (path: string, opts?: { pushHistory?: boolean }) => {
+    const prevPath = localPathRef.current;
     try {
       const r = await invoke<{ path: string; entries: Entry[] }>("fs_local_dir", { path, hidden: false });
-      setLocal({ path: r.path || path, entries: sortEntries(r.entries) });
+      const resolved = r.path || path;
+      if (opts?.pushHistory !== false && prevPath && prevPath !== resolved) {
+        setLocalBackStack((s) => [...s.slice(-30), prevPath]);
+      }
+      localPathRef.current = resolved;
+      recordRecent(setLocalRecent, resolved);
+      setLocal({ path: resolved, entries: sortEntries(r.entries) });
     } catch (e) {
       setError(errorText(e));
     }
   }, []);
   const loadRemote = useCallback(
-    (path: string) => {
+    (path: string, opts?: { pushHistory?: boolean }) => {
+      const prevPath = remotePathRef.current;
+      if (opts?.pushHistory !== false && prevPath && prevPath !== path) {
+        setRemoteBackStack((s) => [...s.slice(-30), prevPath]);
+      }
       remotePathRef.current = path;
       invoke("fs_remote_dir", { key, path, hidden: false }).catch((e) => setError(errorText(e)));
     },
@@ -129,6 +152,8 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
           } else if (p.id) setJobs((js) => js.map((j) => (j.id === p.id && p.total_size ? { ...j, total: p.total_size } : j)));
           else if (!p.is_local && !p.only_count) {
             remotePathRef.current = p.path;
+            setRemoteHome((h) => h || p.path);
+            recordRecent(setRemoteRecent, p.path);
             setRemote({ path: p.path, entries: sortEntries(p.entries ?? []) });
           }
           break;
@@ -138,8 +163,8 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
         case "job_done":
           creates.current.delete(p.id);
           setJobs((js) => js.map((j) => (j.id === p.id ? { ...j, state: "done", done: j.total || j.done } : j)));
-          loadRemote(remotePathRef.current);
-          setLocal((l) => (loadLocal(l.path), l));
+          loadRemote(remotePathRef.current, { pushHistory: false });
+          setLocal((l) => (loadLocal(l.path, { pushHistory: false }), l));
           break;
         case "job_error":
           // No job: the remote refused to list a folder (e.g. Tether's own files there).
@@ -165,7 +190,9 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
       }
     });
     (async () => {
-      loadLocal(await invoke<string>("fs_home_dir"));
+      const home = await invoke<string>("fs_home_dir");
+      setLocalHome(home);
+      loadLocal(home, { pushHistory: false });
       await sub.ready;
       // StrictMode's discarded first run must not start (and consume the pending login of) a session.
       if (!alive) return;
@@ -283,10 +310,21 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
           title={t("本机电脑", "This computer")}
           icon={<HardDrive size={15} />}
           path={local.path}
+          sep={localSep}
           entries={local.entries}
+          canBack={localBackStack.length > 0}
+          recentPaths={localRecent}
+          onHome={() => loadLocal(localHome || DRIVES)}
+          onBack={() => {
+            const prev = localBackStack[localBackStack.length - 1];
+            if (!prev) return;
+            setLocalBackStack((s) => s.slice(0, -1));
+            loadLocal(prev, { pushHistory: false });
+          }}
+          onNavigate={(target) => loadLocal(target)}
           onOpen={(e) => loadLocal(join(local.path, e.name, localSep))}
           onUp={() => loadLocal(parent(local.path, localSep))}
-          onRefresh={() => loadLocal(local.path)}
+          onRefresh={() => loadLocal(local.path, { pushHistory: false })}
           onNewFolder={local.path && local.path !== DRIVES ? () => setNewFolder({ remote: false, name: "" }) : undefined}
           onDelete={local.path && local.path !== DRIVES ? (es) => setToDelete({ remote: false, items: es }) : undefined}
           onTransfer={(es) => transfer("local", es)}
@@ -299,12 +337,23 @@ export function FileTransfer({ sessionKey: key, peer }: { sessionKey: string; pe
           title={hostname || t("远程设备", "Remote")}
           icon={<HardDrive size={15} />}
           path={remote.path}
+          sep={remoteSep}
           entries={remote.entries}
+          canBack={remoteBackStack.length > 0}
+          recentPaths={remoteRecent}
+          onHome={() => loadRemote(remoteHome || DRIVES)}
+          onBack={() => {
+            const prev = remoteBackStack[remoteBackStack.length - 1];
+            if (!prev) return;
+            setRemoteBackStack((s) => s.slice(0, -1));
+            loadRemote(prev, { pushHistory: false });
+          }}
+          onNavigate={(target) => loadRemote(target)}
           loading={!connected}
           loadingText={failed ? t("未连接。", "Not connected.") : waiting ? t("正在等待对方点击“接受”…", "Waiting for the person at the remote computer to click Accept…") : t("正在连接…", "Connecting…")}
           onOpen={(e) => loadRemote(join(remote.path, e.name, remoteSep))}
           onUp={() => loadRemote(parent(remote.path, remoteSep))}
-          onRefresh={() => loadRemote(remote.path)}
+          onRefresh={() => loadRemote(remote.path, { pushHistory: false })}
           onTransfer={(es) => transfer("remote", es)}
           transferIcon={<ArrowDownToLine size={15} />}
           transferLabel={t("下载", "Download")}
@@ -431,9 +480,15 @@ interface PaneProps {
   title: string;
   icon: React.ReactNode;
   path: string;
+  sep: string;
   entries: Entry[];
+  canBack: boolean;
+  recentPaths: string[];
   loading?: boolean;
   loadingText?: string;
+  onHome: () => void;
+  onBack: () => void;
+  onNavigate: (path: string) => void;
   onOpen: (e: Entry) => void;
   onUp: () => void;
   onRefresh: () => void;
@@ -451,10 +506,30 @@ function Pane(p: PaneProps) {
   const [over, setOver] = useState(false);
   const [sel, setSel] = useState(emptySelection);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [draft, setDraft] = useState(p.path === DRIVES ? "" : p.path);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const addrInputRef = useRef<HTMLInputElement>(null);
+  const addrWrapRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setSel(emptySelection);
     setMenu(null);
+    setDraft(p.path === DRIVES ? "" : p.path);
   }, [p.path]);
+  useEffect(() => {
+    if (!historyOpen) return;
+    const close = (ev: MouseEvent) => {
+      if (addrWrapRef.current && !addrWrapRef.current.contains(ev.target as Node)) setHistoryOpen(false);
+    };
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [historyOpen]);
+  const submitPath = () => {
+    if (p.loading) return;
+    const target = normalizeInputPath(draft, p.sep);
+    setHistoryOpen(false);
+    p.onNavigate(target);
+    addrInputRef.current?.blur();
+  };
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
@@ -508,20 +583,94 @@ function Pane(p: PaneProps) {
             <Trash2 size={15} />
           </IconButton>
         )}
-        <IconButton label={t("刷新", "Refresh")} onClick={p.onRefresh}>
-          <RefreshCw size={15} />
-        </IconButton>
         <Button size="sm" variant="primary" disabled={!n} onClick={() => p.onTransfer(selected)}>
           {p.transferIcon} {p.transferLabel}
           {n > 1 ? t(` (${n} 项)`, ` ${n} items`) : ""}
         </Button>
       </div>
       <div className="flex items-center gap-1 border-b border-hairline px-2 py-1.5">
-        <IconButton label={t("返回上级", "Up")} onClick={p.onUp}>
+        <IconButton label={t("主目录", "Home")} disabled={p.loading} onClick={p.onHome}>
+          <Home size={15} />
+        </IconButton>
+        <IconButton label={t("后退", "Back")} disabled={p.loading || !p.canBack} onClick={p.onBack}>
           <ArrowLeft size={15} />
         </IconButton>
-        <div className="truncate font-mono text-footnote text-muted" title={p.path}>
-          {p.path || t("磁盘驱动器", "Drives")}
+        <IconButton label={t("返回上级", "Up")} disabled={p.loading} onClick={p.onUp}>
+          <ArrowUp size={15} />
+        </IconButton>
+        <div ref={addrWrapRef} className="relative flex min-w-0 flex-1 items-center rounded-lg border border-hairline bg-parchment/70 px-2 focus-within:border-focus focus-within:bg-tile">
+          <Monitor size={14} className="mr-1.5 shrink-0 text-accent" />
+          <input
+            ref={addrInputRef}
+            type="text"
+            value={draft}
+            disabled={p.loading}
+            aria-label={t(`${p.title}路径地址栏`, `${p.title} path`)}
+            placeholder={p.sep === "\\" ? t("输入路径按回车，如 C:\\Users", "Type path and press Enter, e.g. C:\\Users") : t("输入路径按回车，如 /Users", "Type path and press Enter, e.g. /Users")}
+            onChange={(e) => setDraft(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                submitPath();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                setDraft(p.path === DRIVES ? "" : p.path);
+                setHistoryOpen(false);
+                e.currentTarget.blur();
+              }
+            }}
+            className="h-7 min-w-0 flex-1 bg-transparent font-mono text-footnote text-ink outline-none placeholder:text-muted/70"
+          />
+          <button
+            type="button"
+            disabled={p.loading}
+            title={t("历史路径 / 磁盘列表", "Recent paths / Drives")}
+            onClick={() => setHistoryOpen((o) => !o)}
+            className="grid h-6 w-6 shrink-0 place-items-center rounded text-muted hover:bg-tile hover:text-ink disabled:opacity-40"
+          >
+            <ChevronDown size={13} />
+          </button>
+          <button
+            type="button"
+            disabled={p.loading}
+            title={t("刷新当前目录", "Refresh")}
+            onClick={p.onRefresh}
+            className="grid h-6 w-6 shrink-0 place-items-center rounded text-muted hover:bg-tile hover:text-ink disabled:opacity-40"
+          >
+            <RefreshCw size={13} />
+          </button>
+          {historyOpen && (
+            <div className="absolute left-0 right-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-xl border border-hairline bg-tile py-1 shadow-float">
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryOpen(false);
+                  p.onNavigate(DRIVES);
+                }}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-footnote hover:bg-parchment"
+              >
+                <HardDrive size={13} className="shrink-0 text-accent" />
+                <span>{t("此电脑 / 磁盘驱动器", "This PC / Drives")}</span>
+              </button>
+              {p.recentPaths.length > 0 && <div className="my-1 border-t border-hairline" />}
+              {p.recentPaths.map((rp) => (
+                <button
+                  key={rp}
+                  type="button"
+                  onClick={() => {
+                    setHistoryOpen(false);
+                    p.onNavigate(rp);
+                  }}
+                  title={rp}
+                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-left font-mono text-footnote hover:bg-parchment ${rp === p.path ? "bg-accent/10 text-accent" : ""}`}
+                >
+                  <Folder size={13} className="shrink-0 text-muted" />
+                  <span className="truncate">{rp}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
       <div

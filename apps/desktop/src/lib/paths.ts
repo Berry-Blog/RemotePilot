@@ -20,3 +20,29 @@ export function parent(dir: string, sep: string) {
   // host cannot list (the request timed out and the pane stopped answering).
   return /^[A-Za-z]:$/.test(up) ? up + sep : up;
 }
+
+/**
+ * Normalize a path typed or pasted into the file transfer address bar.
+ * Handles surrounding quotes (e.g. Windows "Copy as path"), slash direction,
+ * bare drive letters (`C:` -> `C:\`), and trailing separators.
+ */
+export function normalizeInputPath(raw: string, sep: string): string {
+  let s = raw.trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  if (!s) return DRIVES;
+  if (sep !== "/") {
+    if (s === "/" || s === "\\") return DRIVES;
+    // Convert forward slashes to backslashes for Windows paths (including UNC).
+    s = s.replaceAll("/", "\\");
+    // Bare drive letter like `C:` or `d:` must become `C:\` / `D:\`.
+    if (/^[A-Za-z]:$/.test(s)) return s.toUpperCase() + "\\";
+    // Preserve drive root `C:\` and UNC prefix `\\server\share`; strip redundant trailing `\`.
+    if (/^[A-Za-z]:\\+$/.test(s)) return s.slice(0, 2).toUpperCase() + "\\";
+    while (s.length > 3 && s.endsWith("\\")) s = s.slice(0, -1);
+    return s;
+  }
+  while (s.length > 1 && s.endsWith("/")) s = s.slice(0, -1);
+  return s;
+}

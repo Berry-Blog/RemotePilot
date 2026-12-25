@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DRIVES, join, parent } from "./paths";
+import { DRIVES, join, normalizeInputPath, parent } from "./paths";
 
 const W = String.fromCharCode(92);
 const w = (p: string) => p.replaceAll("/", W);
@@ -24,4 +24,17 @@ test("join", () => {
   expect(join(w("C:/"), "a", W)).toBe(w("C:/a"));
   expect(join(w("C:/Users"), "a", W)).toBe(w("C:/Users/a"));
   expect(join("", "a", "/")).toBe("a");
+});
+
+test("normalizeInputPath handles quotes, bare drives, slash direction, and trailing slashes", () => {
+  expect(normalizeInputPath("", W)).toBe(DRIVES);
+  expect(normalizeInputPath("  ", W)).toBe(DRIVES);
+  expect(normalizeInputPath("/", W)).toBe(DRIVES);
+  expect(normalizeInputPath("c:", W)).toBe(w("C:/"));
+  expect(normalizeInputPath("d:///", W)).toBe(w("D:/"));
+  expect(normalizeInputPath(`"${w("Z:/01项目/106.J/")}"`, W)).toBe(w("Z:/01项目/106.J"));
+  expect(normalizeInputPath("C:/Users/98081/", W)).toBe(w("C:/Users/98081"));
+  expect(normalizeInputPath("//server/share/dir/", W)).toBe(w("//server/share/dir"));
+  expect(normalizeInputPath("/Users/me/", "/")).toBe("/Users/me");
+  expect(normalizeInputPath("/", "/")).toBe("/");
 });
